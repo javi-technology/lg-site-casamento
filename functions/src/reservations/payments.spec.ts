@@ -528,6 +528,20 @@ describe('refreshReservation', () => {
     expect(view?.state).toBe('processing');
   });
 
+  it('respeita o intervalo entre consultas: dois polls em 5 s consultam o Mercado Pago uma vez', async () => {
+    await reserve();
+    await startPayment(deps, pix(), minutes(1));
+    const getPayment = vi.spyOn(mp, 'getPayment');
+    const at = (sec: number) => new Date(minutes(1).getTime() + sec * 1000);
+
+    await refreshReservation(deps, KEY_A, at(20));
+    await refreshReservation(deps, KEY_A, at(25));
+
+    expect(getPayment).toHaveBeenCalledTimes(1);
+    await refreshReservation(deps, KEY_A, at(36));
+    expect(getPayment).toHaveBeenCalledTimes(2);
+  });
+
   it('confere o Pix pendente no Mercado Pago quando o webhook atrasa', async () => {
     await reserve();
     await startPayment(deps, pix(), minutes(1));

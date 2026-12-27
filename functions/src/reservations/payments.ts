@@ -399,10 +399,12 @@ export async function refreshReservation(
         if (found) await applyPaymentUpdate(deps, found, now);
         else await failAttempt(db, resRef, payment.attempt, now);
       } else if (payment.id && paymentInFlight(payment, now) && payment.status !== 'creating') {
-        const checkedAt = (payment as PaymentRecord & { checkedAt?: Timestamp }).checkedAt;
-        const lastCheck = checkedAt?.toMillis() ?? payment.createdAt?.toMillis() ?? 0;
+        const lastCheck = Math.max(
+          res.lastCheckedAt?.toMillis() ?? 0,
+          payment.createdAt?.toMillis() ?? 0,
+        );
         if (now.getTime() - lastCheck >= RECHECK_AFTER_MS) {
-          await resRef.update({ 'payment.checkedAt': Timestamp.fromDate(now) });
+          await resRef.update({ lastCheckedAt: Timestamp.fromDate(now) });
           await applyPaymentUpdate(deps, await mp.getPayment(payment.id), now);
         }
       }

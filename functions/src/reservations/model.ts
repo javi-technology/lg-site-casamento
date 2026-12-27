@@ -76,6 +76,8 @@ export interface ReservationDoc {
   paymentIds: string[];
   confirmedPaymentId: string | null;
   refundPaymentId: string | null;
+  /** Última consulta do pagamento ao Mercado Pago, fora do objeto `payment` que o webhook troca. */
+  lastCheckedAt?: Timestamp;
 }
 
 /** Dados de quem presenteia. Coleção sem leitura pública; só os noivos veem. */
