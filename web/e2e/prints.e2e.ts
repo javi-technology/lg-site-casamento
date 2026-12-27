@@ -189,6 +189,16 @@ for (const width of [320, 360, 1440]) {
       await card.screenshot({ path: `${dir ?? '.'}/lista-minha-reserva-${String(width)}.png` });
     });
 
+    test('lista com o próprio presente confirmado e unidades livres', async ({ page }) => {
+      await mockApi(page, { status: { body: view({ state: 'approved' }) } });
+      await page.goto(LIST);
+      await storeReservationKey(page, 'jogo-de-xicaras');
+      await page.reload();
+      const card = page.locator('[data-testid="presente"]', { hasText: 'Jogo de xícaras' });
+      await expect(card.getByText('Seu presente foi confirmado.')).toBeVisible();
+      await card.screenshot({ path: `${dir ?? '.'}/lista-confirmado-${String(width)}.png` });
+    });
+
     test('reabrir com a análise recusada', async ({ page }) => {
       await mockApi(page, { status: { body: view({ state: 'expired', lastResult: 'rejected' }) } });
       await page.goto(LIST);

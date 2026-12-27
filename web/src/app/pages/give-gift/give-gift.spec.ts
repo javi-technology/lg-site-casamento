@@ -837,13 +837,40 @@ describe('GiveGiftPage (Presentear)', () => {
       await render();
 
       expect(text(page)).toContain(
-        'O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado.',
+        'O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado. Você pode tentar com outro cartão ou com o Pix.',
       );
       expect(storedKeys()['tacas']).toBeUndefined();
-      await click(button('Tentar de novo'));
+      const retry = button('Tentar de novo');
+      const other = link('Escolher outro presente');
+      expect(other?.getAttribute('href')).toBe('/lista-de-presentes');
+      expect(other?.className).toContain('btn-secondary');
+      expect(
+        retry && other && retry.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      await click(retry);
       expect(byText('h2', 'Seus dados')).toBeDefined();
       expect(field('Seu nome').value).toBe('Ana');
     });
+
+    it.each([
+      [
+        'reserved_by_other',
+        'Alguém está pagando por este presente agora. Nada foi cobrado. Tente de novo mais tarde.',
+      ],
+      ['sold_out', 'Este presente acabou de ser escolhido por outra pessoa. Nada foi cobrado.'],
+    ])(
+      'análise recusada e, ao tentar de novo, %s: mostra o texto já aprovado',
+      async (code, message) => {
+        api.status.mockResolvedValue(view({ state: 'expired', lastResult: 'rejected' }));
+        api.reserve.mockRejectedValue(new ApiError(409, code));
+        await render();
+
+        await click(button('Tentar de novo'));
+        await continueToPayment();
+
+        expect(text(page)).toContain(message);
+      },
+    );
 
     it('com a reserva vencida sem pagamento: começa do passo 1', async () => {
       api.status.mockResolvedValue(view({ state: 'expired' }));

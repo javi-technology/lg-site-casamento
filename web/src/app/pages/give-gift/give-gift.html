@@ -347,10 +347,18 @@
 
           @case ('released_rejected') {
             <div class="mt-8 text-center">
-              <p>O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado.</p>
-              <button type="button" class="btn btn-primary mt-4" (click)="retryAfterExpired()">
-                Tentar de novo
-              </button>
+              <p>
+                O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado. Você pode
+                tentar com outro cartão ou com o Pix.
+              </p>
+              <div class="mt-4 flex flex-col gap-3 sm:items-center">
+                <button type="button" class="btn btn-primary" (click)="retryAfterExpired()">
+                  Tentar de novo
+                </button>
+                <a class="btn btn-secondary" routerLink="/lista-de-presentes"
+                  >Escolher outro presente</a
+                >
+              </div>
             </div>
           }
 

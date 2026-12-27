@@ -11,6 +11,7 @@ import { RouterLink } from '@angular/router';
 import {
   formatPrice,
   giftAccessibleName,
+  ownReservationBlocks,
   ownReservationText,
   quotaText,
   sortSoldOutLast,
@@ -27,7 +28,9 @@ interface GiftCard {
   price: string;
   quota: string | null;
   accessibleName: string;
-  /** Há uma reserva deste aparelho em andamento ou com resultado para ver. */
+  /** Linha própria que fica acima da cota normal (presente já confirmado). */
+  ownLine: string | null;
+  /** Reserva deste aparelho em andamento ou em estorno: "Ver meu pagamento" no lugar do botão. */
   own: boolean;
 }
 
@@ -62,12 +65,14 @@ export class GiftListPage {
     this.gifts().map((gift) => {
       const state = this.ownStates().get(gift.id);
       const ownText = state ? ownReservationText(state) : null;
+      const blocks = !!state && ownReservationBlocks(state);
       return {
         gift,
         price: formatPrice(gift.priceCents),
-        quota: ownText ?? quotaText(gift),
+        quota: blocks ? ownText : quotaText(gift),
         accessibleName: giftAccessibleName(gift),
-        own: ownText !== null,
+        ownLine: blocks ? null : ownText,
+        own: blocks,
       };
     }),
   );

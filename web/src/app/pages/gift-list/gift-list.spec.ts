@@ -303,7 +303,6 @@ describe('GiftListPage', () => {
       ['active', 'Seu pagamento está em andamento.'],
       ['pix_pending', 'Seu pagamento está em andamento.'],
       ['processing', 'Seu pagamento está em andamento.'],
-      ['approved', 'Seu presente foi confirmado.'],
       ['refund', 'Seu pagamento será devolvido.'],
     ] as const)('estado %s: "%s"', async (state, expected) => {
       storeKey();
@@ -324,16 +323,76 @@ describe('GiftListPage', () => {
       expect(page.querySelector('[data-testid="presente"] a')).toBeNull();
     });
 
-    it('presente com unidades livres: mostra o seu estado e mantém "Presentear"', async () => {
+    it.each([
+      ['in_process', 'Seu pagamento está em análise.'],
+      ['active', 'Seu pagamento está em andamento.'],
+      ['pix_pending', 'Seu pagamento está em andamento.'],
+      ['processing', 'Seu pagamento está em andamento.'],
+      ['refund', 'Seu pagamento será devolvido.'],
+    ] as const)(
+      'com unidades livres e estado %s: troca "Presentear" por "Ver meu pagamento"',
+      async (state, expected) => {
+        storeKey();
+        listGifts.mockResolvedValue([gift({ quantityTotal: 3, quantityAvailable: 2 })]);
+        status.mockResolvedValue(view({ state }));
+        const { page } = await render();
+
+        expect(text(page.querySelector('[data-testid="cota"]'))).toBe(expected);
+        const links = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) => text(a));
+        expect(links).toEqual(['Ver meu pagamento']);
+      },
+    );
+
+    it('confirmado com unidades livres: a linha, depois a cota e o "Presentear" normais', async () => {
       storeKey();
       listGifts.mockResolvedValue([gift({ quantityTotal: 3, quantityAvailable: 2 })]);
+      status.mockResolvedValue(view({ state: 'approved' }));
+      const { page } = await render();
+
+      const own = page.querySelector('[data-testid="minha-reserva"]');
+      const quota = page.querySelector('[data-testid="cota"]');
+      expect(text(own)).toBe('Seu presente foi confirmado.');
+      expect(text(quota)).toBe('Restam 2 de 3');
+      expect(own?.nextElementSibling).toBe(quota);
+      const links = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) => text(a));
+      expect(links).toEqual(['Presentear']);
+    });
+
+    it('confirmado e esgotado: a linha e o "Já presenteado" normal, sem "Ver meu pagamento"', async () => {
+      storeKey();
+      listGifts.mockResolvedValue([gift({ quantityAvailable: 0, status: 'sold_out' })]);
+      status.mockResolvedValue(view({ state: 'approved' }));
+      const { page } = await render();
+
+      expect(text(page.querySelector('[data-testid="minha-reserva"]'))).toBe(
+        'Seu presente foi confirmado.',
+      );
+      expect(text(page.querySelector('[data-testid="ja-presenteado"]'))).toBe('Já presenteado');
+      expect(page.querySelector('[data-testid="presente"] a')).toBeNull();
+    });
+
+    it('"Ver meu pagamento" tem nome acessível único por card', async () => {
+      localStorage.setItem(
+        'lg-presentes-reservas',
+        JSON.stringify({
+          tacas: { key: KEY, savedAt: Date.now() },
+          xicaras: { key: 'f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b', savedAt: Date.now() },
+        }),
+      );
+      listGifts.mockResolvedValue([
+        reserved(),
+        gift({ id: 'xicaras', name: 'Jogo de xícaras', quantityAvailable: 0, status: 'reserved' }),
+      ]);
       status.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
       const { page } = await render();
 
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(
-        'Seu pagamento está em análise.',
+      const labels = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) =>
+        a.getAttribute('aria-label'),
       );
-      expect(text(page.querySelector('[data-testid="presente"] a'))).toBe('Presentear');
+      expect(labels).toEqual([
+        'Ver meu pagamento: Par de taças',
+        'Ver meu pagamento: Jogo de xícaras',
+      ]);
     });
 
     it('se o servidor não conhece a chave ou falha, o card fica como sempre', async () => {
@@ -387,7 +446,9 @@ describe('GiftListPage', () => {
         fixture.detectChanges();
       }
 
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe('Seu presente foi confirmado.');
+      expect(text(page.querySelector('[data-testid="minha-reserva"]'))).toBe(
+        'Seu presente foi confirmado.',
+      );
     });
   });
 });

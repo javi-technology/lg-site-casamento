@@ -46,6 +46,14 @@ export function ownReservationText(state: ReservationState): string | null {
   }
 }
 
+/**
+ * A reserva própria troca o "Presentear" por "Ver meu pagamento" enquanto o pagamento pode ainda
+ * sair (evita pagar duas vezes) e no estorno. Confirmado mantém o card normal.
+ */
+export function ownReservationBlocks(state: ReservationState): boolean {
+  return ['active', 'pix_pending', 'processing', 'in_process', 'refund'].includes(state);
+}
+
 export function giftAccessibleName(gift: PublicGift): string {
   return `Presentear: ${gift.name}, ${formatPrice(gift.priceCents)}`;
 }

@@ -82,9 +82,12 @@
                 <div class="flex flex-1 flex-col gap-1 p-4">
                   <h2 class="text-lg leading-snug font-semibold">{{ card.gift.name }}</h2>
                   <p data-testid="preco" class="text-xl font-semibold">{{ card.price }}</p>
+                  @if (card.ownLine) {
+                    <p data-testid="minha-reserva" class="font-semibold">{{ card.ownLine }}</p>
+                  }
                   <p data-testid="cota" class="text-ink-muted">{{ card.quota ?? '' }}</p>
                   <div class="mt-auto pt-3">
-                    @if (card.own && card.gift.status !== 'available') {
+                    @if (card.own) {
                       <a
                         class="btn btn-secondary w-full!"
                         [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
