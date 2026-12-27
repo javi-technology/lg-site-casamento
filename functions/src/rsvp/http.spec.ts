@@ -30,13 +30,17 @@ function fakeRequest(init: {
   body?: unknown;
   ip?: string;
   xff?: string;
+  fastly?: string;
 }) {
+  const headers: Record<string, string> = {};
+  if (init.xff) headers['x-forwarded-for'] = init.xff;
+  if (init.fastly) headers['fastly-client-ip'] = init.fastly;
   return {
     method: init.method ?? 'POST',
     path: init.path ?? '/api/rsvp',
     body: init.body,
     ip: init.ip ?? '10.0.0.9',
-    headers: init.xff ? { 'x-forwarded-for': init.xff } : {},
+    headers,
   } as unknown as Request;
 }
 
@@ -95,23 +99,94 @@ describe('handleRsvp', () => {
     expect(res.statusCode).toBe(405);
   });
 
-  it('usa o primeiro IP do X-Forwarded-For para o limite', async () => {
-    const { deps } = setup({
-      limiter: new MemoryRateLimiter({ max: 1, windowMs: 60_000, key: 'chave-de-teste' }),
-    });
+  const limited = () =>
+    setup({ limiter: new MemoryRateLimiter({ max: 1, windowMs: 60_000, key: 'chave-de-teste' }) });
 
-    await call(deps, { body: { name: 'Pessoa Um', attending: false }, xff: '1.1.1.1, 9.9.9.9' });
-    const blocked = await call(deps, {
+  it('forjar o primeiro item do X-Forwarded-For não escapa do limite (usa o último)', async () => {
+    const { deps } = limited();
+
+    await call(deps, { body: { name: 'Pessoa Um', attending: false }, xff: '9.9.9.1, 1.1.1.1' });
+    const forged = await call(deps, {
       body: { name: 'Pessoa Dois', attending: false },
-      xff: '1.1.1.1, 8.8.8.8',
+      xff: '8.8.8.8, 1.1.1.1',
     });
     const other = await call(deps, {
       body: { name: 'Pessoa Tres', attending: false },
-      xff: '2.2.2.2, 9.9.9.9',
+      xff: '9.9.9.1, 2.2.2.2',
+    });
+
+    expect(forged.statusCode).toBe(429);
+    expect(other.statusCode).toBe(200);
+  });
+
+  it('prefere o Fastly-Client-IP da borda do Hosting ao X-Forwarded-For', async () => {
+    const { deps } = limited();
+
+    await call(deps, {
+      body: { name: 'Pessoa Um', attending: false },
+      fastly: '1.1.1.1',
+      xff: '5.5.5.5',
+    });
+    const blocked = await call(deps, {
+      body: { name: 'Pessoa Dois', attending: false },
+      fastly: '1.1.1.1',
+      xff: '6.6.6.6',
     });
 
     expect(blocked.statusCode).toBe(429);
-    expect(other.statusCode).toBe(200);
+  });
+
+  it('sem cabeçalhos, usa req.ip', async () => {
+    const { deps } = limited();
+
+    await call(deps, { body: { name: 'Pessoa Um', attending: false }, ip: '3.3.3.3' });
+    const blocked = await call(deps, {
+      body: { name: 'Pessoa Dois', attending: false },
+      ip: '3.3.3.3',
+    });
+
+    expect(blocked.statusCode).toBe(429);
+  });
+
+  it('agrupa IPv6 por /64', async () => {
+    const { deps } = limited();
+
+    await call(deps, {
+      body: { name: 'Pessoa Um', attending: false },
+      fastly: '2001:db8:abcd:12::1',
+    });
+    const sameNet = await call(deps, {
+      body: { name: 'Pessoa Dois', attending: false },
+      fastly: '2001:db8:abcd:12:ffff:eeee:dddd:cccc',
+    });
+    const otherNet = await call(deps, {
+      body: { name: 'Pessoa Tres', attending: false },
+      fastly: '2001:db8:abcd:13::1',
+    });
+
+    expect(sameNet.statusCode).toBe(429);
+    expect(otherNet.statusCode).toBe(200);
+  });
+
+  it('limita também /api/rsvp/session, com 429 sem ler o Firestore', async () => {
+    const { deps } = limited();
+    const read = vi.spyOn(deps.repo, 'getSessionWithResponse');
+
+    const first = await call(deps, {
+      path: '/api/rsvp/session',
+      body: { editToken: 'x' },
+      fastly: '4.4.4.4',
+    });
+    const second = await call(deps, {
+      path: '/api/rsvp/session',
+      body: { editToken: 'x' },
+      fastly: '4.4.4.4',
+    });
+
+    expect(first.statusCode).toBe(404);
+    expect(second.statusCode).toBe(429);
+    expect(second.body).toEqual({ ok: false, error: 'rate-limited' });
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('não registra nome, documento, IP nem token nos logs, nem em erro de validação', async () => {

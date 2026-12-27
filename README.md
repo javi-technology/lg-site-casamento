@@ -155,8 +155,11 @@ reenvia a resposta sem pedir documento para identificar; o documento nunca vem p
 pessoa passar a recusar, o servidor apaga o documento guardado. Recarregar a mesma aba mantém a
 sessão; outra aba ou outro dia não tem o token, e o caminho é o WhatsApp. No servidor, a sessão
 vale **24 horas** a partir da primeira resposta, ou até o prazo de 13/01/2027 às 23h59, o que vier
-antes, e não renova ao alterar. Um token vencido é tratado como "fora da sessão": não lê a
-resposta e, ao enviar, cai na checagem de nome duplicado (caminho do WhatsApp). "Responder por outra
+antes, e não renova ao alterar. Um token vencido ou desconhecido não lê a resposta (404) e, ao
+enviar, é recusado com 409 `session-expired` sem gravar nada (nem uma resposta nova com outro
+nome); a tela limpa o token e orienta a falar com os noivos no WhatsApp ou recarregar a página
+para responder por outra pessoa. Se o navegador bloquear a `sessionStorage`, o token fica só na
+memória da tela até recarregar. "Responder por outra
 pessoa" cria outra resposta e o token novo passa a valer.
 
 ### Anti-abuso
@@ -164,6 +167,12 @@ pessoa" cria outra resposta e o token novo passa a valer.
 Campo honeypot (`website`, fora da árvore de acessibilidade e do Tab): preenchido, a API responde
 como sucesso e não grava nada. Limite de 20 envios por IP por hora (janela fixa, em
 `functions/src/index.ts`), com 429 tratado na tela como falha de envio.
+
+**Qual IP:** o `Fastly-Client-IP`, que a borda do Firebase Hosting sobrescreve em `/api/rsvp`;
+sem ele (emulador ou chamada direta), o último item do `X-Forwarded-For` (o primeiro vem do cliente
+e é forjável) e, por fim, `req.ip`. IPv6 é agrupado pelo prefixo /64. A leitura da sessão
+(`/api/rsvp/session`) também tem limite, numa janela própria, e responde 429 sem ler o Firestore.
+Depois do prazo, o envio é recusado antes de contar no limite.
 
 O ID da janela é o **HMAC-SHA-256 do IP** com uma chave secreta, e não o SHA-256 puro: o espaço
 do IPv4 é pequeno, e um hash sem chave seria revertido por força bruta. A chave fica no Secret
@@ -179,6 +188,10 @@ Antes do primeiro deploy, crie a chave (valor aleatório, nunca no repositório)
 ```sh
 openssl rand -base64 32 | firebase functions:secrets:set RSVP_IP_HMAC_KEY --data-file=-
 ```
+
+A URL direta da função (`cloudfunctions.net` / `run.app`) aceita um `Fastly-Client-IP` forjado,
+porque não passa pela borda do Hosting. No deploy, restrinja o ingress da função (só tráfego do
+Hosting/balanceador) ou exija App Check; até lá, o limite só é confiável pelo caminho do Hosting.
 
 ### Como os noivos consultam as respostas
 
