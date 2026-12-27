@@ -20,7 +20,8 @@
     "audit:prod": "npm audit --omit=dev --audit-level=moderate",
     "audit:all": "npm audit --audit-level=high",
     "audit:check": "npm run audit:prod && npm run audit:all",
-    "test:emulator": "firebase emulators:exec --only firestore \"npm run test:emulator:run -w functions\""
+    "test:emulator": "firebase emulators:exec --only firestore \"npm run test:emulator:run -w functions\"",
+    "emulators:smoke": "npm run build && firebase emulators:exec --only functions,firestore,hosting \"node scripts/smoke-rsvp.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
