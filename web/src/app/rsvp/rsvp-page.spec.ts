@@ -162,6 +162,7 @@ describe('RsvpPage: estado vazio', () => {
     expect(text($('h1'))).toBe('Confirme sua presença');
     expect(text($('[data-testid="prazo"]'))).toBe('Responda até 13/01/2027');
     expect(nameInput().getAttribute('autocomplete')).toBe('name');
+    expect(nameInput().maxLength).toBe(120);
     expect(text($('fieldset legend'))).toBe('Você vai comparecer?');
     expect(labelOf(radio('sim'))).toBe('Confirmarei presença');
     expect(describedText(radio('sim'))).toBe('Pediremos seu RG ou CPF para a portaria.');
@@ -204,6 +205,7 @@ describe('RsvpPage: campo condicional do documento', () => {
     expect(input.getAttribute('spellcheck')).toBe('false');
     expect(input.getAttribute('autocapitalize')).toBe('characters');
     expect(input.getAttribute('autocomplete')).toBe('off');
+    expect(input.maxLength).toBe(40);
     expect(describedText(input)).toContain('CPF com 11 números, ou RG como está no documento.');
     expect(describedText(input)).toContain(
       'Usamos seu documento só para identificar você na portaria no dia do evento. Só os noivos têm acesso, e apagamos até 15/03/2027, 30 dias depois do casamento.',

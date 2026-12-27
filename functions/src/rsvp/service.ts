@@ -1,7 +1,7 @@
 import { parseDocument, type DocumentError, type ParsedDocument } from './document';
 import { isBeforeDeadline } from './dates';
 import { sha256 } from './hash';
-import { cleanName, hasFirstAndLastName, nameKey } from './name';
+import { cleanName, hasFirstAndLastName, MAX_NAME_LENGTH, nameKey } from './name';
 import type { RateLimiter, RsvpRepository } from './store';
 
 export interface RsvpDeps {
@@ -12,7 +12,7 @@ export interface RsvpDeps {
 }
 
 export interface FieldErrors {
-  name?: 'missing' | 'first-last';
+  name?: 'missing' | 'first-last' | 'too-long';
   attending?: 'missing';
   document?: DocumentError;
 }
@@ -48,6 +48,8 @@ function validate(
   const name = typeof body['name'] === 'string' ? cleanName(body['name']) : '';
   if (name === '') {
     errors.name = 'missing';
+  } else if (name.length > MAX_NAME_LENGTH) {
+    errors.name = 'too-long';
   } else if (!hasFirstAndLastName(name)) {
     errors.name = 'first-last';
   }

@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 
+/** Nome completo com até 120 caracteres (o campo da tela tem o mesmo limite). */
+export const MAX_NAME_LENGTH = 120;
+
 /** Apara as pontas e junta espaços repetidos (é o nome que fica gravado). */
 export function cleanName(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ');

@@ -109,6 +109,8 @@ describe('submitRsvp: validação no servidor', () => {
     [{ document: '111.111.111-11' }, { document: 'invalid-cpf' }],
     [{ document: '1234' }, { document: 'invalid-rg' }],
     [{ document: 'ÁBCDE1' }, { document: 'invalid-rg' }],
+    [{ name: `Ana ${'a'.repeat(120)}` }, { name: 'too-long' }],
+    [{ document: `${' '.repeat(40)}12345` }, { document: 'invalid-rg' }],
   ])('recusa %j com %j', async (extra, fields) => {
     const { repo, deps } = setup();
 

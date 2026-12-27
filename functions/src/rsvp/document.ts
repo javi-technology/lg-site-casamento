@@ -14,6 +14,9 @@ export type ParsedDocument =
 
 const RG_PATTERN = /^[A-Z0-9/]{5,14}$/;
 
+/** Tamanho máximo do que a pessoa digita (com pontos e espaços), para barrar abuso. */
+export const MAX_DOCUMENT_INPUT = 40;
+
 /** Retira pontos, traços e espaços; letras ficam maiúsculas. */
 export function stripDocument(raw: string): string {
   return raw.replace(/[.\-\s]/g, '').toUpperCase();
@@ -40,6 +43,9 @@ export function isValidCpf(digits: string): boolean {
 export function parseDocument(raw: unknown): ParsedDocument {
   if (typeof raw !== 'string') {
     return { ok: false, error: 'missing' };
+  }
+  if (raw.length > MAX_DOCUMENT_INPUT) {
+    return { ok: false, error: 'invalid-rg' };
   }
   const value = stripDocument(raw);
   if (value === '') {

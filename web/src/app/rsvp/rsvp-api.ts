@@ -21,7 +21,7 @@ export interface SubmitPayload {
 }
 
 export interface FieldErrors {
-  name?: 'missing' | 'first-last';
+  name?: 'missing' | 'first-last' | 'too-long';
   attending?: 'missing';
   document?: DocumentError;
 }
@@ -43,7 +43,7 @@ function toFieldErrors(value: unknown): FieldErrors {
   const fields = (typeof value === 'object' && value !== null ? value : {}) as Json;
   const errors: FieldErrors = {};
   const { name, attending, document } = fields;
-  if (name === 'missing' || name === 'first-last') {
+  if (name === 'missing' || name === 'first-last' || name === 'too-long') {
     errors.name = name;
   }
   if (attending === 'missing') {

@@ -5,6 +5,8 @@ export const MESSAGES = {
   name: {
     missing: 'Informe seu nome completo.',
     'first-last': 'Informe nome e sobrenome.',
+    // Só alcançável sem o maxlength do campo (robôs); reaproveita o texto aprovado.
+    'too-long': 'Informe seu nome completo.',
     duplicate:
       'Já recebemos uma resposta com esse nome. Para alterar, fale com os noivos no WhatsApp. Se for outra pessoa com o mesmo nome, acrescente um sobrenome.',
   },
