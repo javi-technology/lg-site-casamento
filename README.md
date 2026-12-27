@@ -105,8 +105,9 @@ deploy, devDependency), em `@google-cloud/pubsub`, `@opentelemetry/core`, `glob`
 algum desses alertas subir para alta.
 
 O `tar` (alta) foi corrigido com `overrides` em `package.json`, que força o `tar` 8 dentro do
-`firebase-tools` 15 (mesma versão usada pelo `firebase-tools` 16). Remova o override ao migrar para
-o `firebase-tools` 16.
+`firebase-tools` 15 (mesma versão usada pelo `firebase-tools` 16). O override é escopado a
+`firebase-tools@^15.38.0` (a mesma faixa da devDependency) e deixa de valer sozinho na migração para
+o 16; remova-o nessa hora.
 
 ## Fluxo de trabalho
 
