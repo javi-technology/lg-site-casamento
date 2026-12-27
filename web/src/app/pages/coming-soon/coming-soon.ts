@@ -8,7 +8,9 @@ import { RouterLink } from '@angular/router';
   template: `
     <div class="page">
       <main class="card text-center">
-        <h1 class="font-display text-h1 leading-[1.1] font-semibold">{{ heading() }}</h1>
+        <h1 class="font-display text-h1 leading-[1.1] font-semibold text-balance">
+          {{ heading() }}
+        </h1>
         <div aria-hidden="true" class="mx-auto my-8 h-px w-24 bg-gold"></div>
         <p>Em breve, esta página estará disponível.</p>
         <p class="mt-6"><a class="text-link" routerLink="/">Voltar ao convite</a></p>
