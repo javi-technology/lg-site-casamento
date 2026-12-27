@@ -1,0 +1,20 @@
+// Trava do catálogo real de presentes (issue #12), só leitura. Roda no workflow de deploy depois da
+// autenticação: falha se a coleção gifts do projeto estiver vazia, com presentes de exemplo ou
+// incompletos. Uso: node functions/scripts/check-gift-catalog.ts <projeto>. Só imprime ids.
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { readGiftCatalogProblems } from '../src/launch/gift-catalog.ts';
+
+const projectId = process.argv[2];
+if (!projectId) {
+  console.error('Uso: node functions/scripts/check-gift-catalog.ts <projeto>');
+  process.exit(2);
+}
+
+const problems = await readGiftCatalogProblems(getFirestore(initializeApp({ projectId })));
+if (problems.length > 0) {
+  console.error('A lista de presentes não pode ir ao ar assim (issue #12):');
+  for (const problem of problems) console.error(`- ${problem}`);
+  process.exit(1);
+}
+console.log('Catálogo de presentes real: pronto para publicar.');
