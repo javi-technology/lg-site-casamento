@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "build": "tsup"
+    "build": "tsup",
+    "test:emulator:run": "vitest run --config vitest.emulator.config.ts"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",
@@ -20,7 +21,6 @@
     "@firebase/rules-unit-testing": "^5.0.2",
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
-    "firebase": "^12.19.0",
     "tsup": "^9.0.0"
   }
 }
