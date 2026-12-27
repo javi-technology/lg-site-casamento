@@ -32,3 +32,8 @@ Thumbs.db
 npm-debug.log*
 yarn-error.log*
 *.log
+
+# Emuladores
+.runtimeconfig.json
+.secret.local
+ui-debug.log
