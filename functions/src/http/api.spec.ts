@@ -196,6 +196,20 @@ describe('POST /api/reservas/status e /cancelar', () => {
     expect(out).toMatchObject({ statusCode: 200, body: { state: 'active' } });
   });
 
+  it('só quem tem a chave vê a reserva: outra chave recebe 404, sem dados', async () => {
+    await call(reservation());
+
+    const out = await call({
+      method: 'POST',
+      path: '/api/reservas/status',
+      body: { clientKey: KEY_B },
+    });
+
+    expect(out).toEqual(
+      expect.objectContaining({ statusCode: 404, body: { error: 'reservation_not_found' } }),
+    );
+  });
+
   it('responde 404 para chave desconhecida', async () => {
     const out = await call({
       method: 'POST',

@@ -225,7 +225,10 @@ describe('expireReservations', () => {
 
     expect(released).toBe(1);
     expect(await gift('tacas')).toMatchObject({ quantityRemaining: 3, quantityReserved: 1 });
-    expect((await getReservation(db, KEY_A, minutes(16)))?.state).toBe('expired');
+    expect(await getReservation(db, KEY_A, minutes(16))).toMatchObject({
+      state: 'expired',
+      lastResult: null,
+    });
     expect((await getReservation(db, KEY_B, minutes(16)))?.state).toBe('active');
   });
 

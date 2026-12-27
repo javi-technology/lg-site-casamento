@@ -274,7 +274,10 @@ describe('applyPaymentUpdate (webhook)', () => {
 
     await applyPaymentUpdate(deps, mp.setStatus(id, 'rejected'), minutes(40));
 
-    expect((await getReservation(db, KEY_A, minutes(40)))?.state).toBe('expired');
+    expect(await getReservation(db, KEY_A, minutes(40))).toMatchObject({
+      state: 'expired',
+      lastResult: 'rejected',
+    });
     expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
   });
 
@@ -284,6 +287,10 @@ describe('applyPaymentUpdate (webhook)', () => {
     await applyPaymentUpdate(deps, mp.setStatus(id, 'cancelled'), minutes(33));
 
     expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
+    expect(await getReservation(db, KEY_A, minutes(33))).toMatchObject({
+      state: 'expired',
+      lastResult: 'pix_expired',
+    });
   });
 
   it('em análise e depois aprovado: baixa a cota', async () => {

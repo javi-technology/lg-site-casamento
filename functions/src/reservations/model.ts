@@ -174,7 +174,11 @@ export function toView(res: ReservationDoc, donor: Donor, now: Date): Reservatio
     case 'refunded':
       return { ...base, state: 'refund' };
     case 'released':
-      return { ...base, state: res.releaseReason === 'cancelled' ? 'cancelled' : 'expired' };
+      return {
+        ...base,
+        state: res.releaseReason === 'cancelled' ? 'cancelled' : 'expired',
+        lastResult: lastResultOf(payment),
+      };
     case 'active':
       break;
   }
@@ -206,14 +210,17 @@ export function toView(res: ReservationDoc, donor: Donor, now: Date): Reservatio
     return { ...base, state: 'expired' };
   }
 
-  let lastResult: ReservationView['lastResult'] = null;
+  return { ...base, state: 'active', lastResult: lastResultOf(payment) };
+}
+
+/** Como terminou a última tentativa que não deu certo (Pix vencido ou cartão recusado). */
+function lastResultOf(payment: ReservationDoc['payment']): ReservationView['lastResult'] {
   if (
     payment?.method === 'pix' &&
     (payment.status === 'pending' || payment.status === 'cancelled')
   ) {
-    lastResult = 'pix_expired';
-  } else if (payment && ['rejected', 'cancelled', 'failed'].includes(payment.status)) {
-    lastResult = 'rejected';
+    return 'pix_expired';
   }
-  return { ...base, state: 'active', lastResult };
+  if (payment && ['rejected', 'cancelled', 'failed'].includes(payment.status)) return 'rejected';
+  return null;
 }
