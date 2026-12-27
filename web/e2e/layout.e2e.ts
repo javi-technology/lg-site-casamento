@@ -89,7 +89,7 @@ for (const { width, label } of WIDTHS) {
       }
     });
 
-    test('o cartão fica numa coluna centrada de até 36rem com 24 px de margem', async ({
+    test('o cartão fica numa coluna centrada de até 36rem, com margem e preenchimento da largura', async ({
       page,
     }) => {
       await open(page, width, '/');
@@ -98,8 +98,65 @@ for (const { width, label } of WIDTHS) {
       expect(card).not.toBeNull();
       if (!card) return;
       expect(card.width).toBeLessThanOrEqual(36 * 16);
-      expect(card.x).toBeGreaterThanOrEqual(24);
       expect(Math.abs(card.x + card.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      const padding = await page
+        .locator('main')
+        .evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+      if (width < 400) {
+        // Telas estreitas: margem de 12 a 16 px e preenchimento de 20 px.
+        expect(card.x).toBeGreaterThanOrEqual(12);
+        expect(card.x).toBeLessThanOrEqual(16);
+        expect(padding).toBe(20);
+      } else {
+        expect(card.x).toBeGreaterThanOrEqual(24);
+      }
+    });
+
+    test('a chegada tem o tamanho da data, na cor de texto normal', async ({ page }) => {
+      await open(page, width, '/');
+
+      const style = (text: string) =>
+        page.getByText(text, { exact: true }).evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { size: s.fontSize, color: s.color };
+        });
+      const date = await style('Sábado, 13 de fevereiro de 2027');
+      const arrival = await style('Chegada às 17h30');
+      expect(arrival.size).toBe(date.size);
+      expect(arrival.color).toBe('rgb(31, 36, 48)');
+    });
+
+    test('o título quebra de forma equilibrada', async ({ page }) => {
+      await open(page, width, '/');
+
+      const h1 = await page.locator('h1').evaluate((el) => {
+        const s = getComputedStyle(el);
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)));
+        return { wrap: s.textWrapStyle, size: parseFloat(s.fontSize), lines: lines.size };
+      });
+      expect(h1.wrap).toBe('balance');
+      expect(h1.size).toBeGreaterThanOrEqual(36);
+      if (width === 320) {
+        expect(h1.size).toBe(36);
+        expect(h1.lines).toBe(2);
+      }
+    });
+
+    test('o nome do prédio não quebra no meio', async ({ page }) => {
+      await open(page, width, '/');
+
+      const tops = await page.locator('address').evaluate((el) => {
+        const text = el.firstChild;
+        const start = el.textContent.indexOf('Edifício');
+        const range = document.createRange();
+        if (!text) return [];
+        range.setStart(text, start);
+        range.setEnd(text, start + 'Edifício Mirante do Vale'.length);
+        return Array.from(range.getClientRects(), (r) => Math.round(r.top));
+      });
+      expect(new Set(tops).size).toBe(1);
     });
   });
 }

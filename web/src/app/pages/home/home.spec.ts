@@ -76,6 +76,14 @@ describe('HomePage', () => {
       expect(rule?.previousElementSibling?.tagName).toBe('H1');
     });
 
+    it('mantém "Edifício Mirante do Vale" sem quebra de linha (espaços não separáveis)', async () => {
+      const page = await render();
+
+      expect(page.querySelector('address')?.textContent).toContain(
+        'Edifício\u00a0Mirante\u00a0do\u00a0Vale',
+      );
+    });
+
     it('marca o endereço como texto selecionável', async () => {
       const page = await render();
 
