@@ -105,6 +105,11 @@ describe('check-launch-ready', () => {
   it.each([
     ['vazios', { coupleNames: '' }, 'coupleNames'],
     ['iguais ao exemplo', { coupleNames: 'Ana & Bruno' }, 'coupleNames'],
+    [
+      'iguais ao exemplo com outra caixa e espaços',
+      { coupleNames: '  ana  &BRUNO ' },
+      'coupleNames',
+    ],
   ])('falha com nomes do casal %s', (_label, overrides, field) => {
     const result = check(overrides);
     expect(result.status).toBe(1);
@@ -129,8 +134,70 @@ describe('check-launch-ready', () => {
     ['em subdomínio de exemplo', 'https://www.example.org/og.png'],
     ['local', 'https://localhost:4200/og-image.png'],
     ['vazio', ''],
+    ['sem ponto no host', 'https://casamento/og-image.png'],
+    ['no projeto demo', 'https://demo-lg-site-casamento.web.app/og-image.png'],
+    ['em subdomínio demo', 'https://www.demo-casamento.com.br/og-image.png'],
   ])('falha com og:image %s', (_label, ogImage) => {
     const result = check({ ogImage });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('og:image');
+  });
+
+  it.each([
+    [
+      'comentário de linha',
+      `  // coupleNames: 'Maria & João',\n  // whatsappNumber: '+55 21 98765-4321',\n`,
+    ],
+    [
+      'comentário de bloco',
+      `  /* coupleNames: 'Maria & João', whatsappNumber: '+55 21 98765-4321', */\n`,
+    ],
+  ])('ignora valores definitivos em %s quando os campos reais estão vazios', (_label, comment) => {
+    const source = `export const siteConfig: SiteConfig = {
+${comment}  coupleNames: '',
+  whatsappNumber: '',
+  whatsappMessage: '',
+  mapUrl: buildMapUrl('x'),
+};
+`;
+    const result = check({}, { 'web/src/app/site-config.ts': source });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('coupleNames');
+    expect(result.output).toContain('whatsappNumber');
+  });
+
+  it('não confunde // dentro de um texto com comentário', () => {
+    const source = `export const siteConfig: SiteConfig = {
+  whatsappMessage: 'Veja https://lara-e-greg.web.app', coupleNames: 'Maria & João', // nomes
+  whatsappNumber: '+55 21 98765-4321', /* número */
+  mapUrl: buildMapUrl('x'),
+};
+`;
+    const result = check({}, { 'web/src/app/site-config.ts': source });
+    expect(result.output).toContain('pronto para publicar');
+    expect(result.status).toBe(0);
+  });
+
+  it.each([
+    [
+      'content antes de property',
+      `<meta content="https://casamento.com.br/og.png" property="og:image" />`,
+    ],
+    ['aspas simples', `<meta property='og:image' content='https://casamento.com.br/og.png' />`],
+    [
+      'quebras de linha e outros atributos',
+      `<meta\n  data-x="1"\n  content='https://casamento.com.br/og.png'\n  property="og:image"\n/>`,
+    ],
+  ])('lê o og:image com %s', (_label, meta) => {
+    const html = `<head>\n<meta property="og:title" content="x" />\n${meta}\n<meta property="og:image:alt" content="/relativo.png" />\n</head>`;
+    const result = check({}, { 'web/src/index.html': html });
+    expect(result.output).toContain('pronto para publicar');
+    expect(result.status).toBe(0);
+  });
+
+  it('não aceita og:image relativo só porque os atributos estão em outra ordem', () => {
+    const html = `<head><meta content='/og-image.png' property='og:image' /></head>`;
+    const result = check({}, { 'web/src/index.html': html });
     expect(result.status).toBe(1);
     expect(result.output).toContain('og:image');
   });
