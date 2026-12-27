@@ -61,7 +61,7 @@ export class RsvpPage {
   protected readonly documentValue = signal('');
   protected readonly errors = signal<Errors>({});
   protected readonly submitting = signal(false);
-  /** Aviso do formulário (falha de envio ou sessão vencida), num role="alert". */
+  /** Aviso de falha de envio do formulário, num role="alert". */
   protected readonly formAlert = signal<string | null>(null);
   protected readonly announcement = signal('');
   /** Formulário aberto por "Alterar minha resposta": envia o token da sessão. */

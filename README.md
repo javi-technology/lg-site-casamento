@@ -157,8 +157,8 @@ sessão; outra aba ou outro dia não tem o token, e o caminho é o WhatsApp. No 
 vale **24 horas** a partir da primeira resposta, ou até o prazo de 13/01/2027 às 23h59, o que vier
 antes, e não renova ao alterar. Um token vencido ou desconhecido não lê a resposta (404) e, ao
 enviar, é recusado com 409 `session-expired` sem gravar nada (nem uma resposta nova com outro
-nome); a tela limpa o token e orienta a falar com os noivos no WhatsApp ou recarregar a página
-para responder por outra pessoa. Se o navegador bloquear a `sessionStorage`, o token fica só na
+nome); a tela limpa o token, descarta o que foi digitado e troca o formulário por um cartão
+que leva ao WhatsApp dos noivos ou a "Responder por outra pessoa". Se o navegador bloquear a `sessionStorage`, o token fica só na
 memória da tela até recarregar. "Responder por outra
 pessoa" cria outra resposta e o token novo passa a valer.
 
@@ -261,6 +261,11 @@ O `tar` (alta) foi corrigido com `overrides` em `package.json`, que força o `ta
 `firebase-tools` 15 (mesma versão usada pelo `firebase-tools` 16). O override é escopado a
 `firebase-tools@^15.38.0` (a mesma faixa da devDependency) e deixa de valer sozinho na migração para
 o 16; remova-o nessa hora.
+
+O `@grpc/grpc-js` 1.9 (5 alertas altos, issue #5) vinha só dos testes de regras, por
+`@firebase/rules-unit-testing` 5 → `firebase` 12 → `@firebase/firestore`. Foi corrigido sem
+override, atualizando as devDependencies de `functions` para `@firebase/rules-unit-testing` 6 e
+`firebase` 13.5, que usam o `@grpc/grpc-js` 1.14 (o mesmo do `firebase-admin`).
 
 ## Fluxo de trabalho
 
