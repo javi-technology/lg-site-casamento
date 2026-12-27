@@ -150,6 +150,24 @@ describe('POST /api/reservas', () => {
     expect(out).toMatchObject({ statusCode: 429, body: { error: 'rate_limited' } });
   });
 
+  it('limita a consulta de estado e o cancelamento por IP, cada um na sua janela', async () => {
+    deps.rateLimiter = createRateLimiter({
+      limit: 100,
+      windowMs: 60_000,
+      routes: { status: { limit: 1, windowMs: 60_000 }, cancelar: { limit: 1, windowMs: 60_000 } },
+    });
+    await call(reservation());
+    const status = () =>
+      call({ method: 'POST', path: '/api/reservas/status', body: { clientKey: KEY } });
+    const cancel = () =>
+      call({ method: 'POST', path: '/api/reservas/cancelar', body: { clientKey: KEY } });
+
+    expect((await status()).statusCode).toBe(200);
+    expect(await status()).toMatchObject({ statusCode: 429, body: { error: 'rate_limited' } });
+    expect((await cancel()).statusCode).toBe(200);
+    expect(await cancel()).toMatchObject({ statusCode: 429, body: { error: 'rate_limited' } });
+  });
+
   it('não deixa um x-forwarded-for forjado no primeiro item escapar do limite', async () => {
     deps.rateLimiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
 

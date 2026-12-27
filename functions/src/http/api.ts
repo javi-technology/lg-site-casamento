@@ -152,6 +152,7 @@ const routes: Record<string, Partial<Record<'GET' | 'POST', Route>>> = {
   },
   '/reservas/status': {
     POST: async (req, deps) => {
+      limit(req, deps, 'status');
       const { clientKey: key } = parse(keySchema, req.body);
       const view = await refreshReservation(paymentDeps(deps), key, deps.now());
       if (!view) throw new ReservationError('reservation_not_found');
@@ -160,6 +161,7 @@ const routes: Record<string, Partial<Record<'GET' | 'POST', Route>>> = {
   },
   '/reservas/cancelar': {
     POST: async (req, deps) => {
+      limit(req, deps, 'cancelar');
       const { clientKey: key } = parse(keySchema, req.body);
       return { status: 200, body: await cancelWithPayment(paymentDeps(deps), key, deps.now()) };
     },

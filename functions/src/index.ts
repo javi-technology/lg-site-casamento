@@ -7,7 +7,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { handleHealth } from './health';
 import { createApiHandler } from './http/api';
-import { createRateLimiter } from './http/rate-limit';
+import { API_RATE_LIMITS, createRateLimiter } from './http/rate-limit';
 import { createWebhookHandler } from './http/webhook';
 import { createMercadoPagoClient, type MercadoPagoClient } from './mercadopago/client';
 import { expireReservations } from './reservations/store';
@@ -64,7 +64,7 @@ function mercadoPago(): MercadoPagoClient {
   return client.mp;
 }
 
-const rateLimiter = createRateLimiter({ limit: 20, windowMs: 10 * 60_000 });
+const rateLimiter = createRateLimiter(API_RATE_LIMITS);
 
 export const health = onRequest(handleHealth);
 
