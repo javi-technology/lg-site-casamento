@@ -83,14 +83,20 @@ Nenhum segredo ou credencial fica no repositório; segredos futuros vão para o 
 
 ## CI
 
-`.github/workflows/ci.yml` roda em todo PR: auditoria de dependências, `format:check`, `lint`,
-`typecheck`, testes e build. Não há deploy automático.
+`.github/workflows/ci.yml` roda em todo PR dois jobs em paralelo: um com `format:check`, `lint`,
+`typecheck`, testes e build, e outro com a auditoria de dependências. Não há deploy automático.
 
 ### Auditoria de dependências
 
-`npm run audit:check` falha se houver vulnerabilidade moderada ou acima nas dependências de
-produção (`npm audit --omit=dev`) ou alta/crítica em qualquer dependência, incluindo as de
-desenvolvimento.
+| Script                | O que checa                                                        | No CI       |
+| --------------------- | ------------------------------------------------------------------ | ----------- |
+| `npm run audit:prod`  | produção (`--omit=dev`): nenhuma vulnerabilidade moderada ou acima | bloqueante  |
+| `npm run audit:all`   | árvore inteira, inclui dev: nenhuma alta ou crítica                | informativo |
+| `npm run audit:check` | os dois acima, para uso local                                      | —           |
+
+A auditoria fica num job próprio para que uma falha de advisory ou do endpoint do npm nunca esconda
+o resultado de lint, tipos, testes e build. No CI só a produção bloqueia; a árvore inteira roda como
+passo informativo (`continue-on-error`), e um alerta alto ali deve virar issue.
 
 Riscos aceitos (issue #4): 14 alertas moderados vêm só do `firebase-tools` (CLI dos emuladores e do
 deploy, devDependency), em `@google-cloud/pubsub`, `@opentelemetry/core`, `glob`, `minimatch`,

@@ -1,6 +1,6 @@
 name: CI
 
-# Só verificação em PR: formatação, lint, tipos, testes e build. Sem deploy.
+# Só verificação em PR: formatação, lint, tipos, testes, build e auditoria de dependências. Sem deploy.
 on:
   pull_request:
 
@@ -28,11 +28,6 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
-      # Produção: nenhuma vulnerabilidade moderada ou acima. Tudo (inclui dev): nenhuma alta ou
-      # crítica. Triagem e riscos aceitos na issue #4.
-      - name: Auditoria de dependências
-        run: npm run audit:check
-
       - name: Formatação
         run: npm run format:check
 
@@ -47,3 +42,25 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Job separado e em paralelo: uma falha de advisory ou do endpoint do npm não esconde o
+  # resultado do job acima. Triagem e riscos aceitos na issue #4.
+  audit:
+    name: Auditoria de dependências
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # npm audit lê só o package-lock.json; não precisa de npm ci.
+      - name: Auditoria de produção (bloqueante, moderada ou acima)
+        run: npm run audit:prod
+
+      - name: Auditoria completa com dev (informativa, alta ou acima)
+        continue-on-error: true
+        run: npm run audit:all

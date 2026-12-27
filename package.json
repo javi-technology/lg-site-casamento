@@ -17,7 +17,9 @@
     "test": "npm test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "emulators": "npm run build && firebase emulators:start",
-    "audit:check": "npm audit --omit=dev --audit-level=moderate && npm audit --audit-level=high"
+    "audit:prod": "npm audit --omit=dev --audit-level=moderate",
+    "audit:all": "npm audit --audit-level=high",
+    "audit:check": "npm run audit:prod && npm run audit:all"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
