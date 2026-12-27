@@ -3,7 +3,12 @@ import type { Response } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import type { MercadoPagoClient } from '../mercadopago/client';
-import { ReservationError, type ReservationErrorCode } from '../reservations/model';
+import {
+  PIX_EXPIRATION_MINUTES,
+  RESERVATION_MINUTES,
+  ReservationError,
+  type ReservationErrorCode,
+} from '../reservations/model';
 import {
   cancelWithPayment,
   refreshReservation,
@@ -118,7 +123,14 @@ const routes: Record<string, Partial<Record<'GET' | 'POST', Route>>> = {
     GET: (_req, deps) =>
       Promise.resolve({
         status: 200,
-        body: { publicKey: deps.publicKey(), donorFields: deps.donorFields },
+        body: {
+          publicKey: deps.publicKey(),
+          donorFields: deps.donorFields,
+          durations: {
+            reservationMinutes: RESERVATION_MINUTES,
+            pixMinutes: PIX_EXPIRATION_MINUTES,
+          },
+        },
       }),
   },
   '/reservas': {

@@ -24,6 +24,8 @@ export interface PaymentConfig {
   /** Public key do Mercado Pago, servida pelas Functions a partir do Secret Manager. */
   publicKey: string;
   donorFields: DonorFields;
+  /** Durações definidas no servidor, para os textos da página não terem número fixo. */
+  durations: { reservationMinutes: number; pixMinutes: number };
 }
 
 export type ReservationState =

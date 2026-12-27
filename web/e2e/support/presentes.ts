@@ -145,6 +145,7 @@ export async function mockApi(page: Page, scenario: Scenario = {}): Promise<void
         await reply(route, undefined, {
           publicKey: 'TEST-public-key',
           donorFields: scenario.donorFields ?? { name: true, message: true },
+          durations: { reservationMinutes: 15, pixMinutes: 31 },
         });
         return;
       case '/reservas':

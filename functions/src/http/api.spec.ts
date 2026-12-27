@@ -71,7 +71,7 @@ describe('GET /api/presentes', () => {
 });
 
 describe('GET /api/config', () => {
-  it('entrega a public key do Mercado Pago e os campos ligados', async () => {
+  it('entrega a public key, os campos ligados e as durações da reserva e do Pix', async () => {
     deps.donorFields = { name: true, message: false };
 
     const out = await call({ path: '/api/config' });
@@ -79,6 +79,7 @@ describe('GET /api/config', () => {
     expect(out.body).toEqual({
       publicKey: 'TEST-public-key',
       donorFields: { name: true, message: false },
+      durations: { reservationMinutes: 15, pixMinutes: 31 },
     });
   });
 });

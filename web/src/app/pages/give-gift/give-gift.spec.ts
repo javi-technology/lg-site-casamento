@@ -204,9 +204,11 @@ describe('GiveGiftPage (Presentear)', () => {
       listGifts: vi
         .fn()
         .mockResolvedValue([gift(), gift({ id: 'xicaras', name: 'Jogo de xícaras' })]),
-      config: vi
-        .fn()
-        .mockResolvedValue({ publicKey: 'TEST-pk', donorFields: { name: true, message: true } }),
+      config: vi.fn().mockResolvedValue({
+        publicKey: 'TEST-pk',
+        donorFields: { name: true, message: true },
+        durations: { reservationMinutes: 15, pixMinutes: 31 },
+      }),
       reserve: vi.fn().mockResolvedValue(view({ expiresAt: EXPIRES })),
       status: vi.fn().mockResolvedValue(view({ expiresAt: EXPIRES })),
       cancel: vi.fn().mockResolvedValue(view({ state: 'cancelled' })),
@@ -267,10 +269,41 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(api.reserve).not.toHaveBeenCalled();
     });
 
+    it('avisa quanto tempo a reserva dura, a partir das durações do servidor', async () => {
+      await render();
+      expect(text(page)).toContain('Reservamos este presente por 15 minutos (31 com Pix).');
+
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      api.config.mockResolvedValue({
+        publicKey: 'pk',
+        donorFields: { name: true, message: true },
+        durations: { reservationMinutes: 20, pixMinutes: 45 },
+      });
+      await render();
+      expect(text(page)).toContain('Reservamos este presente por 20 minutos (45 com Pix).');
+    });
+
+    it('põe "Só os noivos veem…" logo abaixo do campo de mensagem', async () => {
+      await render();
+
+      const hint = byText('p', 'Só os noivos veem seu nome e sua mensagem.');
+      const message = field('Mensagem para os noivos (opcional)');
+      const emailField = field('E-mail');
+      expect(hint).toBeDefined();
+      expect(
+        message.compareDocumentPosition(hint as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        (hint as Node).compareDocumentPosition(emailField) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
     it('com nome e mensagem desligados na configuração, pede só o e-mail', async () => {
       api.config.mockResolvedValue({
         publicKey: 'pk',
         donorFields: { name: false, message: false },
+        durations: { reservationMinutes: 15, pixMinutes: 31 },
       });
       await render();
 
@@ -353,7 +386,8 @@ describe('GiveGiftPage (Presentear)', () => {
 
       expect(statusTexts()).toContain('Formulário de pagamento carregado.');
       expect(document.activeElement).toBe(byText('h2', 'Pagamento'));
-      expect(text(page)).toContain('Para os noivos de Ana');
+      expect(text(page)).toContain('Presente de Ana para os noivos');
+      expect(text(page)).not.toContain('Para os noivos de');
       expect(text(page)).toContain('Pagamento processado pelo Mercado Pago.');
       expect(text(page)).toContain('O Mercado Pago exige o CPF. Não guardamos o CPF.');
     });
@@ -495,9 +529,9 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(title).toBeDefined();
       expect(document.activeElement).toBe(title);
       expect(title?.closest('[role="status"]')).not.toBeNull();
-      expect(text(page)).toContain(
-        'Obrigado, Ana. Os noivos vão saber que foi você. O comprovante foi enviado para ana@example.com.',
-      );
+      expect(text(page)).toContain('Obrigado, Ana. Os noivos vão saber que foi você.');
+      // O Mercado Pago não documenta e-mail ao pagador: a página não promete comprovante.
+      expect(text(page)).not.toMatch(/comprovante|e-mail/i);
       expect(link('Voltar à lista')?.getAttribute('href')).toBe('/lista-de-presentes');
       expect(link('Confirmar presença')?.getAttribute('href')).toBe('/confirmar-presenca');
       expect(brick.unmounts).toBe(1);
@@ -572,7 +606,42 @@ describe('GiveGiftPage (Presentear)', () => {
         'Este presente acabou de ser escolhido por outra pessoa. Vamos devolver o valor pelo mesmo meio de pagamento.',
       );
       expect(text(page)).not.toContain('Nada foi cobrado');
+      expect(alertText()).toContain('Vamos devolver o valor pelo mesmo meio de pagamento.');
+      expect(text(page)).not.toMatch(/e-mail/i);
       expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
+    });
+
+    it.each([
+      ['aprovado', view({ state: 'approved' })],
+      ['estorno', view({ state: 'refund', expiresAt: null })],
+      ['em análise', view({ state: 'in_process', expiresAt: null })],
+    ])('no estado final "%s", o resumo fica só com foto, nome e preço', async (_caso, result) => {
+      api.pay.mockResolvedValue(result);
+      await atPayment();
+      expect(text(page.querySelector('[data-testid="resumo"]'))).toContain(
+        'Você está presenteando 1 unidade',
+      );
+
+      await brick.submit(CARD_SUBMIT);
+      await settle();
+
+      const summary = text(page.querySelector('[data-testid="resumo"]'));
+      expect(summary).toContain('Par de taças');
+      expect(summary).toContain('R$ 120,00');
+      expect(summary).not.toContain('Você está presenteando');
+    });
+
+    it.each([
+      ['esgotado', 'sold_out'],
+      ['reservado por outra pessoa', 'reserved_by_other'],
+    ])('no aviso de %s, o resumo fica só com foto, nome e preço', async (_caso, code) => {
+      api.reserve.mockRejectedValueOnce(new ApiError(409, code));
+      await render();
+      await continueToPayment();
+
+      expect(text(page.querySelector('[data-testid="resumo"]'))).not.toContain(
+        'Você está presenteando',
+      );
     });
   });
 
@@ -606,6 +675,23 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(text(page.querySelector('[data-testid="contador"]'))).toContain(
         hhmm(PIX_VIEW.expiresAt ?? ''),
       );
+    });
+
+    it('diz até quando o Pix vale, junto ao contador, a partir da duração do Pix', async () => {
+      await atPix();
+
+      const summary = page.querySelector('[data-testid="resumo"]');
+      expect(text(summary)).toContain(
+        `O Pix vale por 31 minutos. Você tem até ${hhmm(PIX_VIEW.pix?.expiresAt ?? '')} para pagar.`,
+      );
+    });
+
+    it('"Aguardando o pagamento" vem logo abaixo do título "Pague com Pix"', async () => {
+      await atPix();
+
+      const title = byText('h2', 'Pague com Pix');
+      expect(text(title?.nextElementSibling)).toBe('Aguardando o pagamento');
+      expect(title?.nextElementSibling?.getAttribute('role')).toBe('status');
     });
 
     it('"Copiar código" copia e anuncia "Código copiado"', async () => {

@@ -60,9 +60,14 @@
             <div class="min-w-0">
               <p class="text-lg leading-snug font-semibold">{{ view()?.gift?.name ?? g.name }}</p>
               <p class="text-xl font-semibold">{{ price() }}</p>
-              <p class="text-ink-muted">Você está presenteando 1 unidade</p>
+              @if (presenting()) {
+                <p class="text-ink-muted">Você está presenteando 1 unidade</p>
+              }
               @if (counter(); as text) {
                 <p data-testid="contador" aria-live="off" class="mt-1 font-semibold">{{ text }}</p>
+              }
+              @if (pixDeadline(); as text) {
+                <p class="mt-1">{{ text }}</p>
               }
             </div>
           </section>
@@ -86,6 +91,9 @@
           @case ('details') {
             <form class="mt-8" novalidate (submit)="$event.preventDefault(); continue()">
               <h2 class="font-display text-h2 font-semibold">Seus dados</h2>
+              @if (reservationNotice(); as notice) {
+                <p class="mt-2 text-ink-muted">{{ notice }}</p>
+              }
 
               @if (askName()) {
                 <div class="mt-4">
@@ -127,6 +135,7 @@
                   <p id="mensagem-dica" class="mt-1 text-ink-muted">
                     Até 200 caracteres ({{ message().length }} de 200).
                   </p>
+                  <p class="mt-1">Só os noivos veem seu nome e sua mensagem.</p>
                 </div>
               }
 
@@ -154,10 +163,6 @@
                 </p>
               </div>
 
-              @if (askName() || askMessage()) {
-                <p class="mt-4">Só os noivos veem seu nome e sua mensagem.</p>
-              }
-
               @if (formError(); as error) {
                 <p role="alert" class="mt-4 font-semibold text-error">{{ error }}</p>
               }
@@ -174,7 +179,7 @@
                 Pagamento
               </h2>
               <div class="mt-2 flex flex-wrap items-center gap-x-3">
-                <p>Para os noivos de {{ payerLabel() }}</p>
+                <p>Presente de {{ payerLabel() }} para os noivos</p>
                 @if (!submitting()) {
                   <button type="button" class="text-link" (click)="editDetails()">
                     Alterar meus dados
@@ -237,6 +242,7 @@
             @if (view()?.pix; as pix) {
               <section class="mt-8 text-center" aria-labelledby="titulo-pix">
                 <h2 id="titulo-pix" class="font-display text-h2 font-semibold">Pague com Pix</h2>
+                <p role="status" class="mt-2 font-semibold">Aguardando o pagamento</p>
                 <img
                   data-testid="qr-pix"
                   [src]="'data:image/png;base64,' + pix.qrCodeBase64"
@@ -262,7 +268,6 @@
                   Abra o app do seu banco. Escolha Pix e leia o QR ou cole o código. Volte aqui: a
                   confirmação aparece sozinha.
                 </p>
-                <p role="status" class="mt-4 font-semibold">Aguardando o pagamento</p>
               </section>
             }
           }
@@ -320,7 +325,6 @@
                 } @else {
                   Obrigado!
                 }
-                O comprovante foi enviado para {{ view()?.donor?.email || email() }}.
               </p>
               <nav aria-label="Próximos passos" class="mt-6 flex flex-col gap-3 sm:items-center">
                 <a class="btn btn-secondary" routerLink="/lista-de-presentes">Voltar à lista</a>
@@ -367,7 +371,7 @@
           @case ('refund') {
             <div class="mt-8">
               <!-- TODO(#6): confirmar com o Mercado Pago os prazos de devolução do Pix e do cartão. -->
-              <p>
+              <p role="alert">
                 Este presente acabou de ser escolhido por outra pessoa. Vamos devolver o valor pelo
                 mesmo meio de pagamento. No Pix a devolução é rápida; no cartão pode aparecer em até
                 duas faturas.

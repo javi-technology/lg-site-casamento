@@ -138,6 +138,23 @@ export class GiveGiftPage implements OnInit {
     return `Reservado para você até ${TIME.format(new Date(end))} (faltam ${String(minutes)} min)`;
   });
 
+  /** "Você está presenteando 1 unidade" só enquanto a pessoa preenche ou paga. */
+  protected readonly presenting = computed(() => TIMED_STEPS.includes(this.step()));
+  /** Aviso da reserva, montado das durações que o servidor usa. */
+  protected readonly reservationNotice = computed(() => {
+    const durations = this.config()?.durations;
+    return durations
+      ? `Reservamos este presente por ${String(durations.reservationMinutes)} minutos (${String(durations.pixMinutes)} com Pix).`
+      : null;
+  });
+  /** Validade do Pix, ao lado do contador, enquanto o QR está na tela. */
+  protected readonly pixDeadline = computed(() => {
+    const minutes = this.config()?.durations.pixMinutes;
+    const iso = this.view()?.pix?.expiresAt;
+    if (this.step() !== 'pix' || minutes === undefined || !iso) return null;
+    return `O Pix vale por ${String(minutes)} minutos. Você tem até ${TIME.format(new Date(iso))} para pagar.`;
+  });
+
   private key: string | null = null;
   private controller: BrickController | null = null;
   private mountSeq = 0;
