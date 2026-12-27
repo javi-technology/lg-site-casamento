@@ -53,6 +53,9 @@ describe('RsvpApi.submit', () => {
     reply = json(409, { ok: false, error: 'duplicate-name' });
     expect(await api.submit(payload)).toEqual({ kind: 'duplicate-name' });
 
+    reply = json(409, { ok: false, error: 'session-expired' });
+    expect(await api.submit(payload)).toEqual({ kind: 'session-expired' });
+
     reply = json(410, { ok: false, error: 'deadline' });
     expect(await api.submit(payload)).toEqual({ kind: 'deadline' });
   });

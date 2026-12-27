@@ -18,5 +18,7 @@ export const MESSAGES = {
   } satisfies Record<DocumentError, string>,
   revealDocument: 'Informe seu RG ou CPF no campo abaixo.',
   hideDocument: 'Não vamos pedir seu documento.',
+  sessionExpired:
+    'Não é mais possível alterar esta resposta por aqui. Fale com os noivos no WhatsApp. Para responder por outra pessoa, recarregue a página.',
   network: 'Não foi possível enviar agora. Seus dados continuam aqui. Tente de novo.',
 } as const;

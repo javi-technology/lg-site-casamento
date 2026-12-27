@@ -32,6 +32,7 @@ type State =
   | 'recusado'
   | 'alterar'
   | 'nome-duplicado'
+  | 'sessao-vencida'
   | 'prazo-encerrado';
 
 const STATES: State[] = [
@@ -44,6 +45,7 @@ const STATES: State[] = [
   'recusado',
   'alterar',
   'nome-duplicado',
+  'sessao-vencida',
   'prazo-encerrado',
 ];
 
@@ -74,7 +76,13 @@ async function goTo(page: Page, width: number, state: State): Promise<void> {
     await open(page, width, AFTER_DEADLINE);
     return;
   }
+  let submits = 0;
   await page.route('**/api/rsvp', async (route) => {
+    submits += 1;
+    if (state === 'sessao-vencida' && submits > 1) {
+      await reply(route, 409, { ok: false, error: 'session-expired' });
+      return;
+    }
     const body = route.request().postDataJSON() as { name: string; attending: boolean };
     if (state === 'enviando') return; // nunca responde: a tela fica em "Enviando…"
     if (state === 'nome-duplicado') {
@@ -132,6 +140,16 @@ async function goTo(page: Page, width: number, state: State): Promise<void> {
       await page.getByRole('button', { name: 'Enviar resposta' }).click();
       await page.getByRole('button', { name: 'Alterar minha resposta' }).click();
       await expect(page.getByText('Por segurança, não mostramos o documento.')).toBeVisible();
+      return;
+    case 'sessao-vencida':
+      await confirming(page);
+      await page.getByRole('button', { name: 'Enviar resposta' }).click();
+      await page.getByRole('button', { name: 'Alterar minha resposta' }).click();
+      await page.getByLabel('Não poderei comparecer').check();
+      await page.getByRole('button', { name: 'Enviar resposta' }).click();
+      await expect(
+        page.getByText('Não é mais possível alterar esta resposta por aqui.'),
+      ).toBeVisible();
       return;
     case 'nome-duplicado':
       await confirming(page);

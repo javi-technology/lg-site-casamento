@@ -30,6 +30,7 @@ export type SubmitOutcome =
   | { kind: 'ok'; editToken: string; name: string; attending: boolean; updated: boolean }
   | { kind: 'invalid'; fields: FieldErrors }
   | { kind: 'duplicate-name' }
+  | { kind: 'session-expired' }
   | { kind: 'deadline' }
   | { kind: 'network' };
 
@@ -78,7 +79,9 @@ export class RsvpApi {
       return { kind: 'invalid', fields: toFieldErrors(body['fields']) };
     }
     if (status === 409) {
-      return { kind: 'duplicate-name' };
+      return body['error'] === 'session-expired'
+        ? { kind: 'session-expired' }
+        : { kind: 'duplicate-name' };
     }
     if (status === 410) {
       return { kind: 'deadline' };

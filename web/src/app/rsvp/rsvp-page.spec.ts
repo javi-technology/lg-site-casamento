@@ -496,6 +496,51 @@ describe('RsvpPage: depois de enviar', () => {
     );
   });
 
+  it('na tela de alterar, o prazo vem logo abaixo do título e o aviso de alteração depois', async () => {
+    await render();
+    await fillConfirm();
+    await submit();
+
+    must(page.querySelector<HTMLButtonElement>('[data-testid="alterar"]')).click();
+    await settle();
+
+    const title = must($('h1'));
+    const deadline = must($('[data-testid="prazo"]'));
+    const editing = must($('[data-testid="alterando"]'));
+    expect(title.nextElementSibling).toBe(deadline);
+    expect(deadline.compareDocumentPosition(editing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('sessão vencida ao alterar: limpa o token e orienta a falar com os noivos', async () => {
+    await render();
+    await fillConfirm();
+    await submit();
+    must(page.querySelector<HTMLButtonElement>('[data-testid="alterar"]')).click();
+    await settle();
+    api.nextSubmit = () => Promise.resolve({ kind: 'session-expired' });
+    await choose('nao');
+
+    await submit();
+
+    expect(storage.getItem(SESSION_KEY)).toBeNull();
+    expect(text($('[role="alert"]'))).toBe(
+      'Não é mais possível alterar esta resposta por aqui. Fale com os noivos no WhatsApp. Para responder por outra pessoa, recarregue a página.',
+    );
+    expect($('[data-testid="alterando"]')).toBeNull();
+    expect(nameInput().value).toBe('Ana Souza');
+    expect(document.activeElement).toBe($('[role="alert"]'));
+  });
+
+  it('depois do envio, o documento não fica na memória da tela', async () => {
+    await render();
+    await fillConfirm();
+
+    await submit();
+
+    const instance = fixture.componentInstance as unknown as { documentValue: () => string };
+    expect(instance.documentValue()).toBe('');
+  });
+
   it('cancelar alteração volta ao cartão de confirmado sem mudar nada', async () => {
     await render();
     await fillConfirm();

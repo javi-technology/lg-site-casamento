@@ -61,7 +61,8 @@ export class RsvpPage {
   protected readonly documentValue = signal('');
   protected readonly errors = signal<Errors>({});
   protected readonly submitting = signal(false);
-  protected readonly networkError = signal(false);
+  /** Aviso do formulário (falha de envio ou sessão vencida), num role="alert". */
+  protected readonly formAlert = signal<string | null>(null);
   protected readonly announcement = signal('');
   /** Formulário aberto por "Alterar minha resposta": envia o token da sessão. */
   protected readonly editing = signal(false);
@@ -78,6 +79,7 @@ export class RsvpPage {
   private readonly firstRadio = viewChild<ElementRef<HTMLInputElement>>('firstRadio');
   private readonly documentField = viewChild<ElementRef<HTMLInputElement>>('documentField');
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
+  private readonly formAlertEl = viewChild<ElementRef<HTMLElement>>('formAlertBox');
   private readonly privacy = viewChild<ElementRef<HTMLDetailsElement>>('privacy');
   private readonly privacySummary = viewChild<ElementRef<HTMLElement>>('privacySummary');
 
@@ -151,7 +153,7 @@ export class RsvpPage {
     if (this.submitting()) {
       return;
     }
-    this.networkError.set(false);
+    this.formAlert.set(null);
     const errors = this.validate();
     if (Object.keys(errors).length > 0) {
       this.setErrors(errors);
@@ -202,7 +204,16 @@ export class RsvpPage {
         this.focusTitle();
         break;
       case 'network':
-        this.networkError.set(true);
+        this.formAlert.set(MESSAGES.network);
+        break;
+      case 'session-expired':
+        // O token não vale mais: limpa e orienta; a tela não tenta outra alteração.
+        this.session.clear();
+        this.editing.set(false);
+        this.formAlert.set(MESSAGES.sessionExpired);
+        afterNextRender(() => this.formAlertEl()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
         break;
     }
   }
@@ -248,6 +259,8 @@ export class RsvpPage {
   }
 
   private showAnswer(answer: Answer): void {
+    // O documento não fica na memória da tela depois do envio.
+    this.documentValue.set('');
     this.answer.set(answer);
     this.editing.set(false);
     this.view.set('done');
@@ -259,7 +272,7 @@ export class RsvpPage {
     this.choice.set(null);
     this.documentValue.set('');
     this.errors.set({});
-    this.networkError.set(false);
+    this.formAlert.set(null);
     this.announcement.set('');
   }
 
