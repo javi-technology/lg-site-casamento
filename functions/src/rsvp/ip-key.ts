@@ -6,8 +6,9 @@ export const EMULATOR_IP_KEY = 'emulador-chave-de-desenvolvimento';
  * em vez de gravar um hash que poderia ser revertido.
  */
 export function resolveIpHashKey(secret: string, env: Record<string, string | undefined>): string {
-  if (secret !== '') {
-    return secret;
+  const key = secret.trim();
+  if (key !== '') {
+    return key;
   }
   if (env['FUNCTIONS_EMULATOR'] === 'true') {
     return EMULATOR_IP_KEY;
