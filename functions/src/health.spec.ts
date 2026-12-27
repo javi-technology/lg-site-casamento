@@ -22,7 +22,7 @@ describe('health', () => {
   it('responde 200 com { ok: true }', () => {
     const res = fakeResponse();
 
-    handleHealth({ method: 'GET' } as Request, res as unknown as Response);
+    handleHealth({ method: 'GET' } as unknown as Request, res as unknown as Response);
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ ok: true });
