@@ -83,8 +83,31 @@ Nenhum segredo ou credencial fica no repositório; segredos futuros vão para o 
 
 ## CI
 
-`.github/workflows/ci.yml` roda em todo PR: `format:check`, `lint`, `typecheck`, testes e build.
-Não há deploy automático.
+`.github/workflows/ci.yml` roda em todo PR dois jobs em paralelo: um com `format:check`, `lint`,
+`typecheck`, testes e build, e outro com a auditoria de dependências. Não há deploy automático.
+
+### Auditoria de dependências
+
+| Script                | O que checa                                                        | No CI       |
+| --------------------- | ------------------------------------------------------------------ | ----------- |
+| `npm run audit:prod`  | produção (`--omit=dev`): nenhuma vulnerabilidade moderada ou acima | bloqueante  |
+| `npm run audit:all`   | árvore inteira, inclui dev: nenhuma alta ou crítica                | informativo |
+| `npm run audit:check` | os dois acima, para uso local                                      | —           |
+
+A auditoria fica num job próprio para que uma falha de advisory ou do endpoint do npm nunca esconda
+o resultado de lint, tipos, testes e build. No CI só a produção bloqueia; a árvore inteira roda como
+passo informativo (`continue-on-error`), e um alerta alto ali deve virar issue.
+
+Riscos aceitos (issue #4): 14 alertas moderados vêm só do `firebase-tools` (CLI dos emuladores e do
+deploy, devDependency), em `@google-cloud/pubsub`, `@opentelemetry/core`, `glob`, `minimatch`,
+`uuid`, `gaxios` e afins. Nada disso vai para o site publicado nem para o bundle das Functions, e a
+única correção é o `firebase-tools` 16 (major). Reavaliar ao migrar para o `firebase-tools` 16 ou se
+algum desses alertas subir para alta.
+
+O `tar` (alta) foi corrigido com `overrides` em `package.json`, que força o `tar` 8 dentro do
+`firebase-tools` 15 (mesma versão usada pelo `firebase-tools` 16). O override é escopado a
+`firebase-tools@^15.38.0` (a mesma faixa da devDependency) e deixa de valer sozinho na migração para
+o 16; remova-o nessa hora.
 
 ## Fluxo de trabalho
 
