@@ -47,7 +47,8 @@ type Step =
   | 'expired'
   | 'reserved_by_other'
   | 'sold_out'
-  | 'refund';
+  | 'refund'
+  | 'released_rejected';
 
 type BrickState = 'loading' | 'ready' | 'error';
 
@@ -152,7 +153,7 @@ export class GiveGiftPage implements OnInit {
     const minutes = this.config()?.durations.pixMinutes;
     const iso = this.view()?.pix?.expiresAt;
     if (this.step() !== 'pix' || minutes === undefined || !iso) return null;
-    return `O Pix vale por ${String(minutes)} minutos. Você tem até ${TIME.format(new Date(iso))} para pagar.`;
+    return `O Pix vale por ${String(minutes)} minutos.`;
   });
 
   private key: string | null = null;
@@ -232,11 +233,20 @@ export class GiveGiftPage implements OnInit {
         return true;
       case 'in_process':
       case 'refund':
+      case 'approved':
         this.key = key;
         this.prefill(view);
         this.applyView(view);
         return true;
-      default:
+      case 'expired':
+        if (view.lastResult !== 'rejected') return false;
+        // A análise do cartão terminou recusada enquanto a pessoa estava fora.
+        this.prefill(view);
+        this.forgetKey();
+        this.view.set(view);
+        this.step.set('released_rejected');
+        return true;
+      case 'cancelled':
         return false;
     }
   }

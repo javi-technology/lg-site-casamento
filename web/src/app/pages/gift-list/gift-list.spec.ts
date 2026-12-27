@@ -1,25 +1,29 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ApiError, GiftApi, type PublicGift } from '../../gifts/gift-api';
+import { ApiError, GiftApi, type PublicGift, type ReservationView } from '../../gifts/gift-api';
 import { SITE_CONFIG, type SiteConfig } from '../../site-config.model';
-import { TEST_CONFIG, deferred, gift, normalize, text } from '../../testing';
+import { TEST_CONFIG, deferred, gift, normalize, text, view } from '../../testing';
 import { GiftListPage } from './gift-list';
 
 describe('GiftListPage', () => {
   let listGifts: ReturnType<typeof vi.fn<() => Promise<PublicGift[]>>>;
+  let status: ReturnType<typeof vi.fn<(key: string) => Promise<ReservationView>>>;
 
   async function render(config: SiteConfig = TEST_CONFIG) {
     TestBed.configureTestingModule({
       imports: [GiftListPage],
       providers: [
         provideRouter([]),
-        { provide: GiftApi, useValue: { listGifts } },
+        { provide: GiftApi, useValue: { listGifts, status } },
         { provide: SITE_CONFIG, useValue: config },
       ],
     });
     const fixture = TestBed.createComponent(GiftListPage);
-    fixture.detectChanges();
-    await fixture.whenStable();
+    for (let i = 0; i < 3; i++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise((r) => setTimeout(r, 0));
+    }
     fixture.detectChanges();
     return { fixture, page: fixture.nativeElement as HTMLElement };
   }
@@ -28,7 +32,13 @@ describe('GiftListPage', () => {
   const names = (page: HTMLElement) => cards(page).map((c) => text(c.querySelector('h2')));
 
   beforeEach(() => {
+    localStorage.clear();
     listGifts = vi.fn<() => Promise<PublicGift[]>>();
+    status = vi.fn<(key: string) => Promise<ReservationView>>();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('cabeçalho e rodapé', () => {
@@ -202,6 +212,14 @@ describe('GiftListPage', () => {
   });
 
   describe('ao voltar à aba', () => {
+    async function settle(fixture: { whenStable(): Promise<unknown>; detectChanges(): void }) {
+      for (let i = 0; i < 3; i++) {
+        await fixture.whenStable();
+        await new Promise((r) => setTimeout(r, 0));
+        fixture.detectChanges();
+      }
+    }
+
     function showTab() {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
       document.dispatchEvent(new Event('visibilitychange'));
@@ -225,8 +243,7 @@ describe('GiftListPage', () => {
       ]);
 
       showTab();
-      await fixture.whenStable();
-      fixture.detectChanges();
+      await settle(fixture);
 
       expect(listGifts).toHaveBeenCalledTimes(2);
       expect(names(page)).toEqual(['Par de taças', 'Jogo de xícaras']);
@@ -242,11 +259,135 @@ describe('GiftListPage', () => {
       listGifts.mockRejectedValueOnce(new ApiError(0, 'network'));
 
       showTab();
-      await fixture.whenStable();
-      fixture.detectChanges();
+      await settle(fixture);
 
       expect(cards(page)).toHaveLength(1);
       expect(page.querySelector('[role="alert"]')).toBeNull();
+    });
+  });
+  describe('reserva própria neste aparelho', () => {
+    const KEY = '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a';
+    const OTHER_TEXT =
+      'Em pagamento por outra pessoa. Se o pagamento não sair, o presente volta a ficar disponível. Volte mais tarde.';
+
+    function storeKey(giftId = 'tacas', key = KEY) {
+      localStorage.setItem(
+        'lg-presentes-reservas',
+        JSON.stringify({ [giftId]: { key, savedAt: Date.now() } }),
+      );
+    }
+
+    const reserved = () =>
+      gift({ id: 'tacas', name: 'Par de taças', quantityAvailable: 0, status: 'reserved' });
+
+    it('mostra "Seu pagamento está em análise." no lugar de "Em pagamento por outra pessoa"', async () => {
+      storeKey();
+      listGifts.mockResolvedValue([reserved(), gift({ id: 'xicaras', name: 'Jogo de xícaras' })]);
+      status.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
+      const { page } = await render();
+
+      expect(status).toHaveBeenCalledTimes(1);
+      expect(status).toHaveBeenCalledWith(KEY);
+      const card = cards(page)[0];
+      expect(text(card?.querySelector('[data-testid="cota"]'))).toBe(
+        'Seu pagamento está em análise.',
+      );
+      expect(text(page)).not.toContain('Em pagamento por outra pessoa');
+      const link = card?.querySelector('a');
+      expect(text(link)).toBe('Ver meu pagamento');
+      expect(link?.getAttribute('href')).toBe('/lista-de-presentes/tacas/presentear');
+      expect(link?.getAttribute('aria-label')).toBe('Ver meu pagamento: Par de taças');
+    });
+
+    it.each([
+      ['active', 'Seu pagamento está em andamento.'],
+      ['pix_pending', 'Seu pagamento está em andamento.'],
+      ['processing', 'Seu pagamento está em andamento.'],
+      ['approved', 'Seu presente foi confirmado.'],
+      ['refund', 'Seu pagamento será devolvido.'],
+    ] as const)('estado %s: "%s"', async (state, expected) => {
+      storeKey();
+      listGifts.mockResolvedValue([reserved()]);
+      status.mockResolvedValue(view({ state }));
+      const { page } = await render();
+
+      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(expected);
+    });
+
+    it('reserva que já acabou (vencida ou cancelada) não muda o card', async () => {
+      storeKey();
+      listGifts.mockResolvedValue([reserved()]);
+      status.mockResolvedValue(view({ state: 'expired' }));
+      const { page } = await render();
+
+      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(OTHER_TEXT);
+      expect(page.querySelector('[data-testid="presente"] a')).toBeNull();
+    });
+
+    it('presente com unidades livres: mostra o seu estado e mantém "Presentear"', async () => {
+      storeKey();
+      listGifts.mockResolvedValue([gift({ quantityTotal: 3, quantityAvailable: 2 })]);
+      status.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
+      const { page } = await render();
+
+      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(
+        'Seu pagamento está em análise.',
+      );
+      expect(text(page.querySelector('[data-testid="presente"] a'))).toBe('Presentear');
+    });
+
+    it('se o servidor não conhece a chave ou falha, o card fica como sempre', async () => {
+      storeKey();
+      listGifts.mockResolvedValue([reserved()]);
+      status.mockRejectedValue(new ApiError(404, 'reservation_not_found'));
+      const { page } = await render();
+
+      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(OTHER_TEXT);
+    });
+
+    it('sem chave guardada, não consulta reserva nenhuma', async () => {
+      listGifts.mockResolvedValue([reserved()]);
+      await render();
+
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    it('ignora chave de presente que não está na lista', async () => {
+      storeKey('sumiu');
+      listGifts.mockResolvedValue([reserved()]);
+      await render();
+
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    it('sem localStorage, a lista funciona normalmente', async () => {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new DOMException('bloqueado', 'SecurityError');
+      });
+      listGifts.mockResolvedValue([reserved()]);
+      const { page } = await render();
+
+      expect(cards(page)).toHaveLength(1);
+      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(OTHER_TEXT);
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    it('ao voltar à aba, atualiza também o estado da própria reserva', async () => {
+      storeKey();
+      listGifts.mockResolvedValue([reserved()]);
+      status.mockResolvedValueOnce(view({ state: 'in_process', expiresAt: null }));
+      const { fixture, page } = await render();
+      status.mockResolvedValueOnce(view({ state: 'approved' }));
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      for (let i = 0; i < 3; i++) {
+        await fixture.whenStable();
+        await new Promise((r) => setTimeout(r, 0));
+        fixture.detectChanges();
+      }
+
+      expect(text(page.querySelector('[data-testid="cota"]'))).toBe('Seu presente foi confirmado.');
     });
   });
 });

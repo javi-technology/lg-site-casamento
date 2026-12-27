@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { GIFTS, mockApi, mockMercadoPagoSdk, pixView, view } from './support/presentes';
+import {
+  GIFTS,
+  mockApi,
+  mockMercadoPagoSdk,
+  pixView,
+  storeReservationKey,
+  view,
+} from './support/presentes';
 
 // Teste de layout da lista de presentes e da página Presentear em navegador real, com a API e o
 // SDK do Mercado Pago simulados. Larguras aprovadas pelo Ateliê; 720 px = 1440 px com zoom de
@@ -213,15 +220,27 @@ test.describe('Presentear', () => {
     await expectSoundLayout(page, 'brick com erro');
   });
 
+  test('na lista, quem tem a própria reserva vê o seu estado e "Ver meu pagamento"', async ({
+    page,
+  }) => {
+    await mockApi(page, { status: { body: view({ state: 'in_process', expiresAt: null }) } });
+    await page.goto(LIST);
+    await storeReservationKey(page, 'cafeteira');
+    await page.reload();
+
+    const card = page.locator('[data-testid="presente"]', { hasText: 'Cafeteira' });
+    await expect(card.getByText('Seu pagamento está em análise.')).toBeVisible();
+    await expect(card.getByText('Em pagamento por outra pessoa')).toHaveCount(0);
+    await expect(
+      card.getByRole('link', { name: 'Ver meu pagamento: Cafeteira (exemplo)' }),
+    ).toBeVisible();
+    await expectSoundLayout(page, 'lista com reserva própria');
+  });
+
   test('ao reabrir com reserva ativa, oferece continuar ou cancelar', async ({ page }) => {
     await mockApi(page, { status: { body: pixView() } });
     await page.goto(LIST);
-    await page.evaluate(() => {
-      localStorage.setItem(
-        'lg-presentes-reservas',
-        JSON.stringify({ 'par-de-tacas': '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a' }),
-      );
-    });
+    await storeReservationKey(page);
     await page.goto(GIVE);
 
     await expect(
@@ -250,9 +269,7 @@ test.describe('Presentear', () => {
     await page.getByRole('button', { name: 'Tentar de novo' }).click();
     await page.getByLabel('Cartão de crédito').check();
     await page.getByRole('button', { name: /^Pagar R\$/ }).click();
-    await expect(
-      page.getByText('Pagamento em análise. Avisaremos por e-mail. Não pague de novo.'),
-    ).toBeVisible();
+    await expect(page.getByText('Pagamento em análise. Não pague de novo.')).toBeVisible();
     await expectSoundLayout(page, 'em análise');
   });
 });

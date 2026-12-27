@@ -1,5 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockApi, mockMercadoPagoSdk, pixView, view, type Scenario } from './support/presentes';
+import {
+  mockApi,
+  mockMercadoPagoSdk,
+  pixView,
+  storeReservationKey,
+  view,
+  type Scenario,
+} from './support/presentes';
 
 // Prints dos estados da lista e da página Presentear para revisão do Ateliê. Só roda com
 // PRINTS_DIR definido (ex.: PRINTS_DIR=~/orca/qa/lg-site-casamento-6 npm run e2e -w web --
@@ -172,15 +179,29 @@ for (const width of [320, 360, 1440]) {
       await shot(page, 'estorno', width);
     });
 
+    test('lista com a própria reserva em análise', async ({ page }) => {
+      await mockApi(page, { status: { body: view({ state: 'in_process', expiresAt: null }) } });
+      await page.goto(LIST);
+      await storeReservationKey(page, 'cafeteira');
+      await page.reload();
+      const card = page.locator('[data-testid="presente"]', { hasText: 'Cafeteira' });
+      await expect(card.getByText('Seu pagamento está em análise.')).toBeVisible();
+      await card.screenshot({ path: `${dir ?? '.'}/lista-minha-reserva-${String(width)}.png` });
+    });
+
+    test('reabrir com a análise recusada', async ({ page }) => {
+      await mockApi(page, { status: { body: view({ state: 'expired', lastResult: 'rejected' }) } });
+      await page.goto(LIST);
+      await storeReservationKey(page);
+      await page.goto(GIVE);
+      await expect(page.getByText('O pagamento não foi aprovado e a reserva')).toBeVisible();
+      await shot(page, 'analise-recusada', width);
+    });
+
     test('reabrir com pagamento em andamento', async ({ page }) => {
       await mockApi(page, { status: { body: pixView() } });
       await page.goto(LIST);
-      await page.evaluate(() => {
-        localStorage.setItem(
-          'lg-presentes-reservas',
-          JSON.stringify({ 'par-de-tacas': '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a' }),
-        );
-      });
+      await storeReservationKey(page);
       await page.goto(GIVE);
       await expect(page.getByText('Você tem um pagamento em andamento')).toBeVisible();
       await shot(page, 'reabrir', width);

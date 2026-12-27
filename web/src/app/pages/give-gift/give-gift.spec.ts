@@ -154,7 +154,11 @@ describe('GiveGiftPage (Presentear)', () => {
   const statusTexts = () => all('[role="status"]').map((el) => text(el));
   const alertText = () => text(page.querySelector('[role="alert"]'));
   const storedKeys = () =>
-    JSON.parse(localStorage.getItem(KEY_STORAGE) ?? '{}') as Record<string, string>;
+    Object.fromEntries(
+      Object.entries(
+        JSON.parse(localStorage.getItem(KEY_STORAGE) ?? '{}') as Record<string, { key: string }>,
+      ).map(([id, entry]) => [id, entry.key]),
+    );
 
   function field(label: string): HTMLInputElement | HTMLTextAreaElement {
     const el = all('label').find((l) => text(l) === label) as HTMLLabelElement | undefined;
@@ -297,6 +301,14 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(
         (hint as Node).compareDocumentPosition(emailField) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+    });
+
+    it('explica para que serve o e-mail, sem prometer envio', async () => {
+      await render();
+
+      const hint = page.querySelector('#email-dica');
+      expect(text(hint)).toBe('O Mercado Pago usa seu e-mail para processar o pagamento.');
+      expect(field('E-mail').getAttribute('aria-describedby')).toContain('email-dica');
     });
 
     it('com nome e mensagem desligados na configuração, pede só o e-mail', async () => {
@@ -530,8 +542,9 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(document.activeElement).toBe(title);
       expect(title?.closest('[role="status"]')).not.toBeNull();
       expect(text(page)).toContain('Obrigado, Ana. Os noivos vão saber que foi você.');
-      // O Mercado Pago não documenta e-mail ao pagador: a página não promete comprovante.
-      expect(text(page)).not.toMatch(/comprovante|e-mail/i);
+      expect(text(page)).toContain('Guarde esta tela como comprovante.');
+      // O Mercado Pago não documenta e-mail ao pagador: a página não promete e-mail.
+      expect(text(page)).not.toMatch(/e-mail/i);
       expect(link('Voltar à lista')?.getAttribute('href')).toBe('/lista-de-presentes');
       expect(link('Confirmar presença')?.getAttribute('href')).toBe('/confirmar-presenca');
       expect(brick.unmounts).toBe(1);
@@ -568,8 +581,9 @@ describe('GiveGiftPage (Presentear)', () => {
       await settle();
 
       expect(text(page)).toContain(
-        'Pagamento em análise. Avisaremos por e-mail. Não pague de novo.',
+        'Pagamento em análise. Não pague de novo. O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e navegador. O presente fica reservado para você até lá.',
       );
+      expect(text(page)).not.toMatch(/e-mail/i);
       expect(page.querySelector('#pagamento-brick')).toBeNull();
       expect(link('Voltar à lista')).toBeDefined();
       expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
@@ -608,7 +622,13 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(text(page)).not.toContain('Nada foi cobrado');
       expect(alertText()).toContain('Vamos devolver o valor pelo mesmo meio de pagamento.');
       expect(text(page)).not.toMatch(/e-mail/i);
-      expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
+      expect(text(page)).not.toContain('Dúvidas?');
+      expect(text(page)).toContain(
+        'Se a devolução não aparecer em alguns dias, fale com os noivos no WhatsApp.',
+      );
+      expect(link('fale com os noivos no WhatsApp')?.getAttribute('href')).toBe(
+        'https://wa.me/5511900000000',
+      );
     });
 
     it.each([
@@ -677,13 +697,13 @@ describe('GiveGiftPage (Presentear)', () => {
       );
     });
 
-    it('diz até quando o Pix vale, junto ao contador, a partir da duração do Pix', async () => {
+    it('diz quanto o Pix vale logo depois do contador, sem repetir o horário', async () => {
       await atPix();
 
+      const counter = page.querySelector('[data-testid="contador"]');
+      expect(text(counter?.nextElementSibling)).toBe('O Pix vale por 31 minutos.');
       const summary = page.querySelector('[data-testid="resumo"]');
-      expect(text(summary)).toContain(
-        `O Pix vale por 31 minutos. Você tem até ${hhmm(PIX_VIEW.pix?.expiresAt ?? '')} para pagar.`,
-      );
+      expect(text(summary).split(hhmm(PIX_VIEW.pix?.expiresAt ?? '')).length).toBe(2);
     });
 
     it('"Aguardando o pagamento" vem logo abaixo do título "Pague com Pix"', async () => {
@@ -761,7 +781,9 @@ describe('GiveGiftPage (Presentear)', () => {
     beforeEach(() => {
       localStorage.setItem(
         KEY_STORAGE,
-        JSON.stringify({ tacas: '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a' }),
+        JSON.stringify({
+          tacas: { key: '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a', savedAt: Date.now() },
+        }),
       );
     });
 
@@ -795,8 +817,40 @@ describe('GiveGiftPage (Presentear)', () => {
       await render();
 
       expect(text(page)).toContain(
-        'Pagamento em análise. Avisaremos por e-mail. Não pague de novo.',
+        'Pagamento em análise. Não pague de novo. O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e navegador. O presente fica reservado para você até lá.',
       );
+      expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
+      expect(storedKeys()['tacas']).toBe('0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a');
+    });
+
+    it('com o pagamento aprovado enquanto estava fora: mostra a confirmação e esquece a chave', async () => {
+      api.status.mockResolvedValue(view({ state: 'approved' }));
+      await render();
+
+      expect(byText('h2', 'Presente confirmado!')).toBeDefined();
+      expect(text(page)).toContain('Guarde esta tela como comprovante.');
+      expect(storedKeys()['tacas']).toBeUndefined();
+    });
+
+    it('com a análise recusada enquanto estava fora: avisa, esquece a chave e deixa tentar de novo', async () => {
+      api.status.mockResolvedValue(view({ state: 'expired', lastResult: 'rejected' }));
+      await render();
+
+      expect(text(page)).toContain(
+        'O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado.',
+      );
+      expect(storedKeys()['tacas']).toBeUndefined();
+      await click(button('Tentar de novo'));
+      expect(byText('h2', 'Seus dados')).toBeDefined();
+      expect(field('Seu nome').value).toBe('Ana');
+    });
+
+    it('com a reserva vencida sem pagamento: começa do passo 1', async () => {
+      api.status.mockResolvedValue(view({ state: 'expired' }));
+      await render();
+
+      expect(byText('h2', 'Seus dados')).toBeDefined();
+      expect(storedKeys()['tacas']).toBeUndefined();
     });
 
     it('com chave que o servidor não conhece: esquece a chave e começa do passo 1', async () => {
@@ -805,6 +859,31 @@ describe('GiveGiftPage (Presentear)', () => {
 
       expect(byText('h2', 'Seus dados')).toBeDefined();
       expect(storedKeys()['tacas']).toBeUndefined();
+    });
+  });
+
+  describe('sem localStorage', () => {
+    beforeEach(() => {
+      for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+        vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+          throw new DOMException('bloqueado', 'SecurityError');
+        });
+      }
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('reserva e paga normalmente, só sem recuperação ao reabrir', async () => {
+      await atPayment();
+
+      expect(api.status).not.toHaveBeenCalled();
+      const [input] = api.reserve.mock.calls[0] ?? [];
+      expect((input as { clientKey: string }).clientKey).toMatch(/^[0-9a-f-]{36}$/);
+      await brick.submit(CARD_SUBMIT);
+      await settle();
+      expect(byText('h2', 'Presente confirmado!')).toBeDefined();
     });
   });
 

@@ -84,36 +84,45 @@
                   <p data-testid="preco" class="text-xl font-semibold">{{ card.price }}</p>
                   <p data-testid="cota" class="text-ink-muted">{{ card.quota ?? '' }}</p>
                   <div class="mt-auto pt-3">
-                    @switch (card.gift.status) {
-                      @case ('sold_out') {
-                        <p
-                          data-testid="ja-presenteado"
-                          class="flex min-h-12 items-center gap-2 font-semibold"
-                        >
-                          <svg
-                            aria-hidden="true"
-                            viewBox="0 0 20 20"
-                            width="20"
-                            height="20"
-                            fill="currentColor"
-                            class="shrink-0 text-success"
+                    @if (card.own && card.gift.status !== 'available') {
+                      <a
+                        class="btn btn-secondary w-full!"
+                        [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
+                        [attr.aria-label]="'Ver meu pagamento: ' + card.gift.name"
+                        >Ver meu pagamento</a
+                      >
+                    } @else {
+                      @switch (card.gift.status) {
+                        @case ('sold_out') {
+                          <p
+                            data-testid="ja-presenteado"
+                            class="flex min-h-12 items-center gap-2 font-semibold"
                           >
-                            <path
-                              fill-rule="evenodd"
-                              d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.7-9.3a1 1 0 0 0-1.4-1.4L9 10.6 7.7 9.3a1 1 0 0 0-1.4 1.4l2 2a1 1 0 0 0 1.4 0l4-4Z"
-                              clip-rule="evenodd"
-                            />
-                          </svg>
-                          Já presenteado
-                        </p>
-                      }
-                      @case ('available') {
-                        <a
-                          class="btn btn-primary w-full!"
-                          [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
-                          [attr.aria-label]="card.accessibleName"
-                          >Presentear</a
-                        >
+                            <svg
+                              aria-hidden="true"
+                              viewBox="0 0 20 20"
+                              width="20"
+                              height="20"
+                              fill="currentColor"
+                              class="shrink-0 text-success"
+                            >
+                              <path
+                                fill-rule="evenodd"
+                                d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.7-9.3a1 1 0 0 0-1.4-1.4L9 10.6 7.7 9.3a1 1 0 0 0-1.4 1.4l2 2a1 1 0 0 0 1.4 0l4-4Z"
+                                clip-rule="evenodd"
+                              />
+                            </svg>
+                            Já presenteado
+                          </p>
+                        }
+                        @case ('available') {
+                          <a
+                            class="btn btn-primary w-full!"
+                            [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
+                            [attr.aria-label]="card.accessibleName"
+                            >Presentear</a
+                          >
+                        }
                       }
                     }
                   </div>

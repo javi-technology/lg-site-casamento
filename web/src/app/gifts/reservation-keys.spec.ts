@@ -1,9 +1,23 @@
 import { TestBed } from '@angular/core/testing';
-import { ReservationKeys } from './reservation-keys';
+import { Clock } from './clock';
+import { KEY_TTL_MS, ReservationKeys } from './reservation-keys';
+
+const STORAGE = 'lg-presentes-reservas';
+const DAY = 24 * 60 * 60 * 1000;
 
 describe('ReservationKeys', () => {
+  let now: number;
+
   beforeEach(() => {
     localStorage.clear();
+    now = Date.parse('2026-12-27T20:00:00Z');
+    TestBed.configureTestingModule({
+      providers: [{ provide: Clock, useValue: { now: () => now, every: () => () => undefined } }],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   const keys = () => TestBed.inject(ReservationKeys);
@@ -27,18 +41,65 @@ describe('ReservationKeys', () => {
     expect(keys().get('xicaras')).toBeNull();
   });
 
-  it('guarda só as chaves: nada de nome, e-mail ou dados de pagamento', () => {
-    keys().create('tacas');
+  it('lista as chaves guardadas neste aparelho, por presente', () => {
+    const a = keys().create('tacas');
+    const b = keys().create('xicaras');
 
-    const stored = Object.values(localStorage).join(' ');
-    expect(Object.keys(localStorage)).toEqual(['lg-presentes-reservas']);
-    expect(Object.keys(JSON.parse(stored) as object)).toEqual(['tacas']);
+    expect(keys().all()).toEqual([
+      { giftId: 'tacas', key: a },
+      { giftId: 'xicaras', key: b },
+    ]);
   });
 
-  it('ignora conteúdo corrompido', () => {
-    localStorage.setItem('lg-presentes-reservas', '{nao é json');
+  it('guarda só a chave opaca e a data em que foi criada: nada de nome, e-mail ou pagamento', () => {
+    const key = keys().create('tacas');
 
+    expect(Object.keys(localStorage)).toEqual([STORAGE]);
+    expect(JSON.parse(localStorage.getItem(STORAGE) ?? '')).toEqual({
+      tacas: { key, savedAt: now },
+    });
+  });
+
+  it('a chave expira depois do prazo e é apagada do aparelho', () => {
+    keys().create('tacas');
+    const xicaras = keys().create('xicaras');
+
+    now += KEY_TTL_MS - 1;
+    expect(keys().get('tacas')).not.toBeNull();
+    now += 1;
+    expect(keys().get('tacas')).toBeNull();
+    expect(keys().all()).toEqual([]);
+    expect(localStorage.getItem(STORAGE)).toBeNull();
+    expect(xicaras).toBeTruthy();
+  });
+
+  it('dura o bastante para uma análise de cartão (pelo menos 7 dias)', () => {
+    expect(KEY_TTL_MS).toBeGreaterThanOrEqual(7 * DAY);
+  });
+
+  it('ignora conteúdo corrompido ou em formato antigo', () => {
+    localStorage.setItem(STORAGE, '{nao é json');
     expect(keys().get('tacas')).toBeNull();
     expect(keys().create('tacas')).toBeTruthy();
+
+    localStorage.setItem(STORAGE, JSON.stringify({ tacas: 'chave-antiga', xicaras: { key: 1 } }));
+    expect(keys().get('tacas')).toBeNull();
+    expect(keys().all()).toEqual([]);
+  });
+
+  it('sem localStorage, nada quebra: só não há recuperação', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('bloqueado', 'SecurityError');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('bloqueado', 'SecurityError');
+    });
+
+    expect(keys().create('tacas')).toBeTruthy();
+    expect(keys().get('tacas')).toBeNull();
+    expect(keys().all()).toEqual([]);
+    expect(() => {
+      keys().clear('tacas');
+    }).not.toThrow();
   });
 });

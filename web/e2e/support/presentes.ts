@@ -120,6 +120,23 @@ export interface Scenario {
 }
 
 /** Troca a API do site por respostas fixas do cenário. */
+/** Guarda neste navegador a chave de uma reserva, no formato do site (só a chave e a data). */
+export async function storeReservationKey(
+  page: Page,
+  giftId = 'par-de-tacas',
+  key = '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a',
+): Promise<void> {
+  await page.evaluate(
+    ([id, k]) => {
+      localStorage.setItem(
+        'lg-presentes-reservas',
+        JSON.stringify({ [id as string]: { key: k, savedAt: Date.now() } }),
+      );
+    },
+    [giftId, key],
+  );
+}
+
 export async function mockApi(page: Page, scenario: Scenario = {}): Promise<void> {
   const reply = async (route: Route, value: Reply | undefined, fallback: unknown) => {
     const resolved = typeof value === 'function' ? value() : (value ?? { body: fallback });

@@ -1,4 +1,4 @@
-import type { PublicGift } from './gift-api';
+import type { PublicGift, ReservationState } from './gift-api';
 
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -22,6 +22,28 @@ export function quotaText(gift: PublicGift): string | null {
   if (gift.quantityTotal <= 1) return null;
   if (gift.quantityAvailable === 1) return 'Resta 1';
   return `Restam ${String(gift.quantityAvailable)} de ${String(gift.quantityTotal)}`;
+}
+
+/**
+ * Texto do card para quem tem a própria reserva neste aparelho. Reserva que já acabou (vencida ou
+ * cancelada) não muda o card.
+ */
+export function ownReservationText(state: ReservationState): string | null {
+  switch (state) {
+    case 'active':
+    case 'pix_pending':
+    case 'processing':
+      return 'Seu pagamento está em andamento.';
+    case 'in_process':
+      return 'Seu pagamento está em análise.';
+    case 'approved':
+      return 'Seu presente foi confirmado.';
+    case 'refund':
+      return 'Seu pagamento será devolvido.';
+    case 'expired':
+    case 'cancelled':
+      return null;
+  }
 }
 
 export function giftAccessibleName(gift: PublicGift): string {

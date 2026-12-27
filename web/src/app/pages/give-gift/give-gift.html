@@ -159,7 +159,7 @@
                   <p id="email-erro" class="mt-1 font-semibold text-error">{{ error }}</p>
                 }
                 <p id="email-dica" class="mt-1 text-ink-muted">
-                  Para o comprovante e o aviso do Pix.
+                  O Mercado Pago usa seu e-mail para processar o pagamento.
                 </p>
               </div>
 
@@ -283,8 +283,10 @@
 
           @case ('in_process') {
             <div class="mt-8">
-              <p class="font-semibold">
-                Pagamento em análise. Avisaremos por e-mail. Não pague de novo.
+              <p class="font-semibold">Pagamento em análise. Não pague de novo.</p>
+              <p class="mt-2">
+                O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e
+                navegador. O presente fica reservado para você até lá.
               </p>
               <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <a class="btn btn-primary" routerLink="/lista-de-presentes">Voltar à lista</a>
@@ -326,6 +328,7 @@
                   Obrigado!
                 }
               </p>
+              <p class="mt-2">Guarde esta tela como comprovante.</p>
               <nav aria-label="Próximos passos" class="mt-6 flex flex-col gap-3 sm:items-center">
                 <a class="btn btn-secondary" routerLink="/lista-de-presentes">Voltar à lista</a>
                 <a class="btn btn-primary" routerLink="/confirmar-presenca">Confirmar presença</a>
@@ -336,6 +339,15 @@
           @case ('expired') {
             <div class="mt-8 text-center">
               <p>O tempo da reserva acabou. Nada foi cobrado.</p>
+              <button type="button" class="btn btn-primary mt-4" (click)="retryAfterExpired()">
+                Tentar de novo
+              </button>
+            </div>
+          }
+
+          @case ('released_rejected') {
+            <div class="mt-8 text-center">
+              <p>O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado.</p>
               <button type="button" class="btn btn-primary mt-4" (click)="retryAfterExpired()">
                 Tentar de novo
               </button>
@@ -378,8 +390,8 @@
               </p>
               @if (whatsappUrl) {
                 <p class="mt-4">
-                  Dúvidas?
-                  <a class="text-link" [href]="whatsappUrl">Fale com os noivos no WhatsApp</a>.
+                  Se a devolução não aparecer em alguns dias,
+                  <a class="text-link" [href]="whatsappUrl">fale com os noivos no WhatsApp</a>.
                 </p>
               }
               <a class="btn btn-secondary mt-4" routerLink="/lista-de-presentes"
