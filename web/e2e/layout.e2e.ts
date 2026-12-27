@@ -133,15 +133,29 @@ for (const { width, label } of WIDTHS) {
         const s = getComputedStyle(el);
         const range = document.createRange();
         range.selectNodeContents(el);
-        const lines = new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top)));
-        return { wrap: s.textWrapStyle, size: parseFloat(s.fontSize), lines: lines.size };
+        const rects = Array.from(range.getClientRects());
+        const lines = new Map<number, number>();
+        for (const r of rects) {
+          const top = Math.round(r.top);
+          lines.set(top, (lines.get(top) ?? 0) + r.width);
+        }
+        return {
+          wrap: s.textWrapStyle,
+          size: parseFloat(s.fontSize),
+          widths: [...lines.values()],
+          available: el.clientWidth,
+        };
       });
       expect(h1.wrap).toBe('balance');
       expect(h1.size).toBeGreaterThanOrEqual(36);
-      if (width === 320) {
-        expect(h1.size).toBe(36);
-        expect(h1.lines).toBe(2);
+      // No máximo duas linhas; se quebrar, as duas ficam equilibradas (sem palavra órfã).
+      expect(h1.widths.length).toBeLessThanOrEqual(2);
+      for (const lineWidth of h1.widths) expect(lineWidth).toBeLessThanOrEqual(h1.available);
+      if (h1.widths.length === 2) {
+        const [first = 0, second = 0] = h1.widths;
+        expect(Math.min(first, second) / Math.max(first, second)).toBeGreaterThanOrEqual(0.6);
       }
+      if (width === 320) expect(h1.size).toBe(36);
     });
 
     test('o nome do prédio não quebra no meio', async ({ page }) => {
