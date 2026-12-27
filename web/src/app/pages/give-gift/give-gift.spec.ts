@@ -757,7 +757,7 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(api.status).toHaveBeenCalledTimes(1);
     });
 
-    it('Pix vencido: "Gerar novo Pix" aparece só depois do vencimento e gera outro', async () => {
+    it('Pix vencido: "Gerar novo Pix" aparece só depois do vencimento e remonta o Brick para pedir o CPF', async () => {
       await atPix();
       expect(button('Gerar novo Pix')).toBeUndefined();
       api.status.mockResolvedValue(
@@ -768,12 +768,22 @@ describe('GiveGiftPage (Presentear)', () => {
       await settle();
 
       expect(text(page)).toContain('O Pix venceu. Nada foi cobrado.');
+      const mounts = brick.mounts.length;
+      const pays = api.pay.mock.calls.length;
       await click(button('Gerar novo Pix'));
-      expect(api.pay).toHaveBeenLastCalledWith({
-        clientKey: storedKeys()['tacas'],
-        method: 'pix',
-        payer: { email: 'ana@example.com' },
-      });
+
+      // O Mercado Pago exige o CPF no Pix: o pedido sai do Brick, nunca sem CPF.
+      expect(api.pay.mock.calls).toHaveLength(pays);
+      expect(brick.mounts).toHaveLength(mounts + 1);
+      expect(page.querySelector('#pagamento-brick')).not.toBeNull();
+      await brick.submit(PIX_SUBMIT);
+      await settle();
+      expect(api.pay).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          method: 'pix',
+          payer: expect.objectContaining({ identification: expect.anything() }),
+        }),
+      );
     });
   });
 

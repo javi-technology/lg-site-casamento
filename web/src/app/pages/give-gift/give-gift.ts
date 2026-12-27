@@ -348,27 +348,10 @@ export class GiveGiftPage implements OnInit {
     this.step.set('details');
   }
 
+  /** Remonta o Brick: nova tentativa de cartão ou novo Pix (o Brick pede o CPF de novo). */
   protected retryPayment(): void {
     this.step.set('payment');
     void this.mountBrick();
-  }
-
-  protected async newPix(): Promise<void> {
-    if (!this.key || this.submitting()) return;
-    this.submitting.set(true);
-    try {
-      this.applyView(
-        await this.api.pay({
-          clientKey: this.key,
-          method: 'pix',
-          payer: { email: this.email().trim() },
-        }),
-      );
-    } catch {
-      this.toUnknown();
-    } finally {
-      this.submitting.set(false);
-    }
   }
 
   protected async copyPixCode(): Promise<void> {
