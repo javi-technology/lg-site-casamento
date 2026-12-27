@@ -1,6 +1,7 @@
 name: CI
 
-# Só verificação em PR: formatação, lint, tipos, testes, build e auditoria de dependências. Sem deploy.
+# Só verificação em PR: formatação, lint, tipos, testes, build, emuladores e auditoria de
+# dependências. Sem deploy.
 on:
   pull_request:
 
@@ -25,12 +26,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # Os testes das Functions e das regras rodam no emulador do Firestore, que precisa de Java.
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
       - name: Instalar dependências
         run: npm ci
 
@@ -48,6 +43,36 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Regras e repositório do Firestore, descarte e smoke da API nos emuladores (projeto demo, sem
+  # credenciais). Emuladores precisam de Java.
+  emulators:
+    name: Firestore, regras e API nos emuladores
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes no emulador do Firestore (repositório, descarte e regras)
+        run: npm run test:emulator
+
+      - name: Smoke da API pelos emuladores (Hosting, Functions e Firestore)
+        run: npm run emulators:smoke
 
   # Job separado e em paralelo: uma falha de advisory ou do endpoint do npm não esconde o
   # resultado do job acima. Triagem e riscos aceitos na issue #4.

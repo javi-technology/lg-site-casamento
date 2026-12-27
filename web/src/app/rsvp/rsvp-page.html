@@ -1,0 +1,319 @@
+<div class="page">
+  <main class="mx-auto max-w-[36rem]">
+    <div class="card border-line">
+      @switch (view()) {
+        @case ('loading') {
+          <h1 class="font-display text-h1 leading-[1.1] font-semibold">Confirme sua presença</h1>
+          <p class="mt-4">Carregando…</p>
+        }
+
+        @case ('form') {
+          <h1 #title tabindex="-1" class="font-display text-h1 leading-[1.1] font-semibold">
+            Confirme sua presença
+          </h1>
+          <p data-testid="prazo" class="mt-3">Responda até 13/01/2027</p>
+          @if (editing()) {
+            <p data-testid="alterando" class="mt-3 font-semibold">
+              Você está alterando sua resposta.
+            </p>
+            <button type="button" class="text-link" (click)="cancelEdit()">
+              Cancelar alteração
+            </button>
+          }
+
+          <form class="mt-8 flex flex-col gap-6" novalidate (submit)="submit($event)">
+            <div class="flex flex-col gap-1">
+              <label for="rsvp-name" class="font-semibold">Nome completo</label>
+              <input
+                #nameField
+                id="rsvp-name"
+                name="name"
+                type="text"
+                autocomplete="name"
+                maxlength="120"
+                class="field"
+                [value]="name()"
+                [attr.aria-invalid]="errorFor('name') ? 'true' : null"
+                [attr.aria-describedby]="describedBy(errorFor('name') && 'rsvp-name-error')"
+                (input)="onName(nameField.value)"
+              />
+              @if (errorFor('name'); as message) {
+                <p id="rsvp-name-error" class="error">{{ message }}</p>
+              }
+            </div>
+
+            <fieldset
+              class="flex flex-col gap-3"
+              [attr.aria-describedby]="describedBy(errorFor('attending') && 'rsvp-attending-error')"
+            >
+              <legend class="mb-3 font-semibold">Você vai comparecer?</legend>
+              <div class="radio-card" [class.selected]="choice() === 'sim'">
+                <input
+                  #firstRadio
+                  id="rsvp-sim"
+                  type="radio"
+                  name="attending"
+                  value="sim"
+                  aria-describedby="rsvp-sim-desc"
+                  [checked]="choice() === 'sim'"
+                  [attr.aria-invalid]="errorFor('attending') ? 'true' : null"
+                  (change)="onChoice('sim')"
+                />
+                <div class="flex-1">
+                  <label for="rsvp-sim" class="radio-label">Confirmarei presença</label>
+                  <p id="rsvp-sim-desc" class="hint">Pediremos seu RG ou CPF para a portaria.</p>
+                </div>
+                @if (choice() === 'sim') {
+                  <svg class="check" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="11" />
+                    <path d="M7 12.5l3.2 3.2L17 9" />
+                  </svg>
+                }
+              </div>
+              <div class="radio-card" [class.selected]="choice() === 'nao'">
+                <input
+                  id="rsvp-nao"
+                  type="radio"
+                  name="attending"
+                  value="nao"
+                  [checked]="choice() === 'nao'"
+                  [attr.aria-invalid]="errorFor('attending') ? 'true' : null"
+                  (change)="onChoice('nao')"
+                />
+                <div class="flex-1">
+                  <label for="rsvp-nao" class="radio-label">Não poderei comparecer</label>
+                </div>
+                @if (choice() === 'nao') {
+                  <svg class="check" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="11" />
+                    <path d="M7 12.5l3.2 3.2L17 9" />
+                  </svg>
+                }
+              </div>
+              @if (errorFor('attending'); as message) {
+                <p id="rsvp-attending-error" class="error">{{ message }}</p>
+              }
+            </fieldset>
+
+            @if (choice() === 'sim') {
+              <div class="flex flex-col gap-1">
+                <label for="rsvp-document" class="font-semibold">RG ou CPF</label>
+                <input
+                  #documentField
+                  id="rsvp-document"
+                  name="document"
+                  type="text"
+                  inputmode="text"
+                  spellcheck="false"
+                  autocapitalize="characters"
+                  autocomplete="off"
+                  maxlength="40"
+                  class="field"
+                  [value]="documentValue()"
+                  [attr.aria-invalid]="errorFor('document') ? 'true' : null"
+                  [attr.aria-describedby]="
+                    describedBy(
+                      'rsvp-document-hint',
+                      errorFor('document') && 'rsvp-document-error',
+                      showDocumentReset() && 'rsvp-document-reset',
+                      'rsvp-privacy'
+                    )
+                  "
+                  (input)="onDocument(documentField.value)"
+                  (blur)="onDocumentBlur()"
+                />
+                <p id="rsvp-document-hint" class="hint">
+                  CPF com 11 números, ou RG como está no documento.
+                </p>
+                @if (errorFor('document'); as message) {
+                  <p id="rsvp-document-error" class="error">{{ message }}</p>
+                }
+                @if (showDocumentReset()) {
+                  <p id="rsvp-document-reset" class="notice">
+                    Por segurança, não mostramos o documento. Informe de novo.
+                  </p>
+                }
+                <p id="rsvp-privacy" class="hint mt-2">
+                  Usamos seu documento só para identificar você na portaria no dia do evento. Só os
+                  noivos têm acesso, e apagamos até 15/03/2027, 30 dias depois do casamento.
+                  <a
+                    class="text-link"
+                    href="#como-tratamos-seus-dados"
+                    (click)="goToPrivacy($event)"
+                    >Como tratamos seus dados</a
+                  >
+                </p>
+              </div>
+            } @else if (choice() === 'nao') {
+              <p data-testid="aviso-recusa" class="hint">
+                Guardamos só seu nome e sua resposta, até 15/03/2027.
+              </p>
+            }
+
+            <div aria-hidden="true" class="honeypot">
+              <label for="rsvp-website">Deixe este campo em branco</label>
+              <input
+                #honeypot
+                id="rsvp-website"
+                name="website"
+                type="text"
+                tabindex="-1"
+                autocomplete="off"
+              />
+            </div>
+
+            <div role="alert" tabindex="-1" class="error-banner" [class.hidden]="!formAlert()">
+              {{ formAlert() }}
+            </div>
+
+            <button
+              type="submit"
+              class="btn btn-primary submit"
+              [attr.aria-disabled]="submitting() ? 'true' : null"
+            >
+              {{ submitting() ? 'Enviando…' : 'Enviar resposta' }}
+            </button>
+
+            <p data-testid="anuncio" role="status" class="sr-only">{{ announcement() }}</p>
+          </form>
+
+          <p class="mt-6 text-center">
+            <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
+          </p>
+        }
+
+        @case ('done') {
+          <div role="status">
+            <h1 #title tabindex="-1" class="font-display text-h1 leading-[1.1] font-semibold">
+              {{ answer()?.attending ? 'Presença confirmada!' : 'Resposta registrada' }}
+            </h1>
+            <div data-testid="resultado" class="mt-4 flex flex-col gap-2">
+              @if (answer()?.attending) {
+                <p>
+                  {{ firstName() }}, esperamos você no sábado, 13 de fevereiro de 2027, às 17h30, no
+                  {{ venue }}.
+                </p>
+              } @else {
+                <p>{{ firstName() }}, vamos sentir sua falta.</p>
+              }
+              @if (answer()?.updated) {
+                <p class="font-semibold">Resposta atualizada. Vale a última que você enviou.</p>
+              }
+            </div>
+          </div>
+
+          <nav aria-label="Próximos passos" class="mt-8 flex flex-col gap-3 sm:items-center">
+            <a class="btn btn-primary" routerLink="/lista-de-presentes">Ver lista de presentes</a>
+            @if (answer()?.attending) {
+              <a
+                class="btn btn-secondary"
+                [href]="mapUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Como chegar, abre o mapa em outra aba"
+                >Como chegar</a
+              >
+            }
+          </nav>
+          <div class="mt-6 flex flex-col items-start gap-1 sm:items-center">
+            <button type="button" class="text-link" data-testid="alterar" (click)="edit()">
+              Alterar minha resposta
+            </button>
+            <button
+              type="button"
+              class="text-link"
+              data-testid="outra-pessoa"
+              (click)="answerForSomeoneElse()"
+            >
+              Responder por outra pessoa
+            </button>
+          </div>
+          <p class="hint mt-4 sm:text-center">
+            Você pode alterar enquanto esta aba estiver aberta. Depois, fale com os noivos no
+            WhatsApp.
+          </p>
+        }
+
+        @case ('expired') {
+          <div role="alert">
+            <h1 #title tabindex="-1" class="font-display text-h1 leading-[1.1] font-semibold">
+              Não é mais possível alterar por aqui.
+            </h1>
+            <p class="mt-4">Para alterar sua resposta, fale com os noivos no WhatsApp.</p>
+          </div>
+          <nav aria-label="Próximos passos" class="mt-8 flex flex-col gap-3 sm:items-center">
+            @if (whatsappUrl) {
+              <a
+                class="btn btn-primary text-center"
+                [href]="whatsappUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Falar com os noivos no WhatsApp, abre em outra aba"
+                >Falar com os noivos no WhatsApp</a
+              >
+            }
+            <button type="button" class="btn btn-secondary" (click)="answerForSomeoneElse()">
+              Responder por outra pessoa
+            </button>
+          </nav>
+          <p class="mt-6 text-center">
+            <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
+          </p>
+        }
+
+        @case ('closed') {
+          @if (closedAfterSubmit()) {
+            <p class="mb-4 font-semibold">Sua resposta não foi enviada.</p>
+          }
+          <h1 #title tabindex="-1" class="font-display text-h1 leading-[1.1] font-semibold">
+            O prazo para responder terminou
+          </h1>
+          <p class="mt-4">
+            Terminou em 13/01/2027. Se precisar de ajuda,
+            @if (whatsappUrl) {
+              <a class="text-link" [href]="whatsappUrl">fale com os noivos no WhatsApp</a>.
+            } @else {
+              fale com os noivos no WhatsApp.
+            }
+          </p>
+          <nav aria-label="Próximos passos" class="mt-8 flex flex-col sm:items-center">
+            <a class="btn btn-primary" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
+          </nav>
+        }
+      }
+    </div>
+
+    @if (view() !== 'closed') {
+      <details #privacy id="como-tratamos-seus-dados" class="card border-line privacy mt-8">
+        <summary #privacySummary>
+          <h2 class="font-display text-h2 inline font-semibold">Como tratamos seus dados</h2>
+        </summary>
+        <ul class="mt-4 flex list-disc flex-col gap-2 pl-5">
+          <li><strong>Quem coleta:</strong> os noivos, para organizar o casamento.</li>
+          <li>
+            <strong>Quais dados:</strong> nome, resposta e documento de quem confirma presença (RG
+            ou CPF). De quem não vai, só o nome e a resposta.
+          </li>
+          <li>
+            <strong>Para quê:</strong> o documento serve só para identificar você na portaria no dia
+            do evento.
+          </li>
+          <li>
+            <strong>Quem acessa:</strong> só os noivos. Nada fica visível para outros convidados, e
+            o documento não aparece nem para você depois do envio.
+          </li>
+          <li>
+            <strong>Até quando:</strong> apagamos tudo até 15/03/2027, 30 dias depois do casamento.
+          </li>
+          <li><strong>Correção ou exclusão:</strong> peça aos noivos pelo WhatsApp.</li>
+        </ul>
+      </details>
+    }
+  </main>
+
+  @if (whatsappUrl) {
+    <footer class="mt-8 text-center text-ink-muted">
+      <p>Dúvidas? <a class="text-link" [href]="whatsappUrl">Fale com os noivos no WhatsApp</a>.</p>
+    </footer>
+  }
+</div>

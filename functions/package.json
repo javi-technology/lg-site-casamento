@@ -9,9 +9,9 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "firebase emulators:exec --only firestore --project demo-lg-site-casamento --config \"${LG_FIREBASE_CONFIG:-../firebase.json}\" \"vitest run\"",
-    "test:unit": "vitest run",
+    "test": "vitest run",
     "build": "tsup",
+    "test:emulator:run": "vitest run --config vitest.emulator.config.ts",
     "seed:emulator": "node scripts/seed-emulator.ts"
   },
   "dependencies": {
@@ -23,6 +23,7 @@
     "@firebase/rules-unit-testing": "^6.0.0",
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
+    "firebase": "^13.5.1",
     "tsup": "^9.0.0"
   }
 }

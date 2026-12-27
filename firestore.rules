@@ -5,6 +5,25 @@ rules_version = '2';
 // acessados pelas Cloud Functions, com o Admin SDK, que ignora estas regras.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Confirmação de presença (issue #5). Só as Cloud Functions (Admin SDK, que ignora as
+    // regras) leem e escrevem. Os noivos consultam pelo console ou pelo Admin SDK.
+    //   rsvpResponses     nome e resposta
+    //   rsvpDocuments     RG ou CPF de quem confirmou (área restrita)
+    //   rsvpEditSessions  hash do token de edição da sessão
+    //   rsvpRateLimits    janela do limite de envios por IP (hash do IP)
+    match /rsvpResponses/{id} {
+      allow read, write: if false;
+    }
+    match /rsvpDocuments/{id} {
+      allow read, write: if false;
+    }
+    match /rsvpEditSessions/{id} {
+      allow read, write: if false;
+    }
+    match /rsvpRateLimits/{id} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

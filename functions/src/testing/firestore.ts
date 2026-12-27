@@ -13,7 +13,7 @@ export function emulatorFirestore(projectId: string): {
   const host = process.env['FIRESTORE_EMULATOR_HOST'];
   if (!host) {
     throw new Error(
-      'FIRESTORE_EMULATOR_HOST não definido: rode os testes com `npm test -w functions`, que sobe o emulador.',
+      'FIRESTORE_EMULATOR_HOST não definido: rode os testes com `npm run test:emulator`, que sobe o emulador.',
     );
   }
   const app: App = initializeApp({ projectId }, projectId);

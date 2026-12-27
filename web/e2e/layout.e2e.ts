@@ -224,7 +224,8 @@ test('os botões internos navegam para as rotas e voltam ao convite', async ({ p
   await page.getByRole('link', { name: 'Confirmar presença' }).click();
   await expect(page).toHaveURL(/\/confirmar-presenca$/);
   await expect(page).toHaveTitle('Confirmar presença · Vamos nos casar');
-  await page.getByRole('link', { name: 'Voltar ao convite' }).click();
+  // A confirmação de presença (#5) não tem link de volta; volta pelo histórico.
+  await page.goBack();
   await expect(page).toHaveTitle('Vamos nos casar · 13 de fevereiro de 2027');
 
   await page.getByRole('link', { name: 'Lista de presentes' }).click();
