@@ -8,7 +8,7 @@ export const COLLECTIONS = {
   documents: 'rsvpDocuments',
   /** Sessão de edição: ID = SHA-256 do token de edição, aponta para a resposta. */
   sessions: 'rsvpEditSessions',
-  /** Janela do limite de envios. ID = SHA-256 do IP (o IP não é gravado). */
+  /** Janela do limite de envios. ID = HMAC-SHA-256 do IP com chave secreta (o IP não é gravado). */
   rateLimits: 'rsvpRateLimits',
 } as const;
 
@@ -28,6 +28,8 @@ export interface StoredDocument {
 export interface StoredSession {
   responseKey: string;
   createdAt: Date;
+  /** Depois disso o token não altera nem lê a resposta, e o descarte diário apaga a sessão. */
+  expireAt: Date;
 }
 
 /** Operações de uma transação. Leituras antes de escritas, como no Firestore. */
@@ -44,7 +46,9 @@ export interface RsvpTransaction {
 export interface RsvpRepository {
   runTransaction<T>(fn: (tx: RsvpTransaction) => Promise<T>): Promise<T>;
   /** Leitura fora de transação, para a sessão de edição. */
-  getSessionResponse(tokenHash: string): Promise<StoredResponse | null>;
+  getSessionWithResponse(
+    tokenHash: string,
+  ): Promise<{ session: StoredSession; response: StoredResponse | null } | null>;
 }
 
 export interface RateLimiter {

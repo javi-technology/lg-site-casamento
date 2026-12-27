@@ -1,5 +1,5 @@
 import { Timestamp, type DocumentData, type Firestore } from 'firebase-admin/firestore';
-import { sha256 } from './hash';
+import { hmacSha256 } from './hash';
 import {
   COLLECTIONS,
   type RateLimiter,
@@ -28,6 +28,7 @@ function toSession(data: DocumentData | undefined): StoredSession | null {
   return {
     responseKey: String(data['responseKey']),
     createdAt: (data['createdAt'] as Timestamp).toDate(),
+    expireAt: (data['expireAt'] as Timestamp).toDate(),
   };
 }
 
@@ -75,6 +76,7 @@ export class FirestoreRsvpRepository implements RsvpRepository {
           t.set(this.sessions().doc(hash), {
             ...data,
             createdAt: Timestamp.fromDate(data.createdAt),
+            expireAt: Timestamp.fromDate(data.expireAt),
           });
         },
       };
@@ -82,30 +84,41 @@ export class FirestoreRsvpRepository implements RsvpRepository {
     });
   }
 
-  async getSessionResponse(tokenHash: string): Promise<StoredResponse | null> {
+  async getSessionWithResponse(
+    tokenHash: string,
+  ): Promise<{ session: StoredSession; response: StoredResponse | null } | null> {
     const session = toSession((await this.sessions().doc(tokenHash).get()).data());
     if (session === null) {
       return null;
     }
-    return toResponse((await this.responses().doc(session.responseKey).get()).data());
+    const response = toResponse((await this.responses().doc(session.responseKey).get()).data());
+    return { session, response };
   }
 }
 
-/** Janela fixa por IP. O documento usa o SHA-256 do IP como ID; o IP nunca é gravado. */
+/**
+ * Janela fixa por IP. O ID do documento é o HMAC-SHA-256 do IP com a chave secreta; o IP nunca é
+ * gravado. expireAt marca o fim da janela, e o descarte diário apaga as janelas vencidas.
+ */
 export class FirestoreRateLimiter implements RateLimiter {
   constructor(
     private readonly db: Firestore,
-    private readonly options: { max: number; windowMs: number },
+    private readonly options: { max: number; windowMs: number; key: string },
   ) {}
 
   hit(ip: string, now: Date): Promise<boolean> {
-    const ref = this.db.collection(COLLECTIONS.rateLimits).doc(sha256(ip));
+    const ref = this.db.collection(COLLECTIONS.rateLimits).doc(hmacSha256(this.options.key, ip));
     return this.db.runTransaction(async (t) => {
       const data = (await t.get(ref)).data();
       const start = data ? (data['windowStart'] as Timestamp) : null;
       const inWindow = start !== null && now.getTime() - start.toMillis() < this.options.windowMs;
       const count = inWindow ? Number(data?.['count']) + 1 : 1;
-      t.set(ref, { windowStart: inWindow ? start : Timestamp.fromDate(now), count });
+      const windowStart = inWindow ? start : Timestamp.fromDate(now);
+      t.set(ref, {
+        windowStart,
+        count,
+        expireAt: Timestamp.fromMillis(windowStart.toMillis() + this.options.windowMs),
+      });
       return count <= this.options.max;
     });
   }

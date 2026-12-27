@@ -1,7 +1,10 @@
 import { FirestoreRateLimiter, FirestoreRsvpRepository } from './firestore-store';
 import { clearFirestore, closeApps, emulatorFirestore } from './emulator-helpers';
 import { readSession, submitRsvp, type RsvpDeps } from './service';
+import { hmacSha256, sha256 } from './hash';
 import { COLLECTIONS } from './store';
+
+const TEST_KEY = 'chave-de-teste';
 
 const db = emulatorFirestore();
 let tokens = 0;
@@ -9,7 +12,7 @@ let tokens = 0;
 function deps(overrides: Partial<RsvpDeps> = {}): RsvpDeps {
   return {
     repo: new FirestoreRsvpRepository(db),
-    limiter: new FirestoreRateLimiter(db, { max: 20, windowMs: 3_600_000 }),
+    limiter: new FirestoreRateLimiter(db, { max: 20, windowMs: 3_600_000, key: TEST_KEY }),
     now: () => new Date('2027-01-10T12:00:00-03:00'),
     newToken: () => `token-${String(++tokens)}`,
     ...overrides,
@@ -18,7 +21,10 @@ function deps(overrides: Partial<RsvpDeps> = {}): RsvpDeps {
 
 async function all(collection: string) {
   const snap = await db.collection(collection).get();
-  return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+  return snap.docs.map((doc): Record<string, unknown> & { id: string } => ({
+    id: doc.id,
+    ...doc.data(),
+  }));
 }
 
 beforeEach(async () => {
@@ -49,6 +55,8 @@ describe('FirestoreRsvpRepository (emulador)', () => {
     ]);
     expect(sessions).toEqual([expect.objectContaining({ responseKey: responses[0]?.id })]);
     expect(sessions[0]?.id).toMatch(/^[0-9a-f]{64}$/);
+    const expireAt = sessions[0]?.['expireAt'] as { toDate(): Date } | undefined;
+    expect(expireAt?.toDate().toISOString()).toBe('2027-01-11T15:00:00.000Z');
   });
 
   it('na recusa não grava documento', async () => {
@@ -110,6 +118,23 @@ describe('FirestoreRsvpRepository (emulador)', () => {
     });
   });
 
+  it('token vencido não altera nem lê a resposta', async () => {
+    let now = new Date('2027-01-10T12:00:00-03:00');
+    const d = deps({ now: () => now });
+    const first = await submitRsvp({ name: 'Ana Souza', attending: false }, '10.0.0.1', d);
+    const editToken = first.body.ok ? first.body.editToken : '';
+    now = new Date('2027-01-11T12:00:00.001-03:00');
+
+    const edit = await submitRsvp(
+      { name: 'Ana Souza', attending: false, editToken },
+      '10.0.0.1',
+      d,
+    );
+
+    expect(edit.status).toBe(409);
+    expect((await readSession({ editToken }, d)).status).toBe(404);
+  });
+
   it('recusa o mesmo nome fora da sessão', async () => {
     const d = deps();
     await submitRsvp({ name: 'Ana Souza', attending: false }, '10.0.0.1', d);
@@ -134,7 +159,7 @@ describe('FirestoreRsvpRepository (emulador)', () => {
 
 describe('FirestoreRateLimiter (emulador)', () => {
   it('limita por IP numa janela e guarda só o hash do IP', async () => {
-    const limiter = new FirestoreRateLimiter(db, { max: 2, windowMs: 60_000 });
+    const limiter = new FirestoreRateLimiter(db, { max: 2, windowMs: 60_000, key: TEST_KEY });
     const t0 = new Date('2027-01-10T12:00:00Z');
 
     expect(await limiter.hit('10.0.0.1', t0)).toBe(true);
@@ -145,5 +170,19 @@ describe('FirestoreRateLimiter (emulador)', () => {
 
     const windows = await all(COLLECTIONS.rateLimits);
     expect(JSON.stringify(windows)).not.toContain('10.0.0');
+  });
+
+  it('usa HMAC-SHA-256 com a chave secreta no ID (não o SHA-256 puro do IP) e grava expireAt', async () => {
+    const limiter = new FirestoreRateLimiter(db, { max: 2, windowMs: 60_000, key: TEST_KEY });
+    const t0 = new Date('2027-01-10T12:00:00Z');
+
+    await limiter.hit('10.0.0.1', t0);
+    await limiter.hit('10.0.0.1', new Date(t0.getTime() + 10_000));
+
+    const windows = await all(COLLECTIONS.rateLimits);
+    expect(windows.map((w) => w.id)).toEqual([hmacSha256(TEST_KEY, '10.0.0.1')]);
+    expect(windows[0]?.id).not.toBe(sha256('10.0.0.1'));
+    const expireAt = windows[0]?.['expireAt'] as { toMillis(): number } | undefined;
+    expect(expireAt?.toMillis()).toBe(t0.getTime() + 60_000);
   });
 });

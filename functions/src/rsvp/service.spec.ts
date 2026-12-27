@@ -9,7 +9,7 @@ function setup(overrides: Partial<RsvpDeps> = {}) {
   let tokens = 0;
   const deps: RsvpDeps = {
     repo,
-    limiter: new MemoryRateLimiter({ max: 20, windowMs: 60 * 60 * 1000 }),
+    limiter: new MemoryRateLimiter({ max: 20, windowMs: 60 * 60 * 1000, key: 'chave-de-teste' }),
     now: () => BEFORE,
     newToken: () => `token-${String(++tokens)}`,
     ...overrides,
@@ -296,7 +296,7 @@ describe('submitRsvp: anti-abuso', () => {
 
   it('limita os envios por IP', async () => {
     const { repo, deps } = setup({
-      limiter: new MemoryRateLimiter({ max: 2, windowMs: 60_000 }),
+      limiter: new MemoryRateLimiter({ max: 2, windowMs: 60_000, key: 'chave-de-teste' }),
     });
 
     await submitRsvp(decline({ name: 'Pessoa Um' }), '10.0.0.1', deps);
@@ -307,6 +307,62 @@ describe('submitRsvp: anti-abuso', () => {
     expect(blocked).toEqual({ status: 429, body: { ok: false, error: 'rate-limited' } });
     expect(otherIp.status).toBe(200);
     expect(repo.responses.size).toBe(3);
+  });
+});
+
+describe('validade da sessão de edição', () => {
+  it('vale 24 horas a partir da primeira resposta e não renova ao alterar', async () => {
+    let now = BEFORE;
+    const { repo, deps } = setup({ now: () => now });
+    await submitRsvp(decline(), '10.0.0.1', deps);
+    now = new Date(BEFORE.getTime() + 60 * 60 * 1000);
+    await submitRsvp(confirm({ editToken: 'token-1' }), '10.0.0.1', deps);
+
+    const [session] = [...repo.sessions.values()];
+    expect(session?.expireAt.toISOString()).toBe(
+      new Date(BEFORE.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    );
+  });
+
+  it('perto do prazo, vence no prazo (13/01/2027 às 23h59 em São Paulo)', async () => {
+    const { repo, deps } = setup({ now: () => new Date('2027-01-13T12:00:00-03:00') });
+
+    await submitRsvp(decline(), '10.0.0.1', deps);
+
+    expect([...repo.sessions.values()][0]?.expireAt.toISOString()).toBe('2027-01-14T02:59:59.999Z');
+  });
+
+  it('no último instante da validade ainda altera', async () => {
+    let now = BEFORE;
+    const { deps } = setup({ now: () => now });
+    await submitRsvp(decline(), '10.0.0.1', deps);
+    now = new Date(BEFORE.getTime() + 24 * 60 * 60 * 1000);
+
+    const result = await submitRsvp(confirm({ editToken: 'token-1' }), '10.0.0.1', deps);
+
+    expect(result.status).toBe(200);
+  });
+
+  it('com token vencido, cai no caminho de fora da sessão (409) e nada muda', async () => {
+    let now = BEFORE;
+    const { repo, deps } = setup({ now: () => now });
+    await submitRsvp(confirm(), '10.0.0.1', deps);
+    now = new Date(BEFORE.getTime() + 24 * 60 * 60 * 1000 + 1);
+
+    const result = await submitRsvp(decline({ editToken: 'token-1' }), '10.0.0.1', deps);
+
+    expect(result).toEqual({ status: 409, body: { ok: false, error: 'duplicate-name' } });
+    expect([...repo.responses.values()][0]?.attending).toBe(true);
+    expect(repo.documents.size).toBe(1);
+  });
+
+  it('com token vencido, a sessão não é mais lida', async () => {
+    let now = BEFORE;
+    const { deps } = setup({ now: () => now });
+    await submitRsvp(decline(), '10.0.0.1', deps);
+    now = new Date(BEFORE.getTime() + 24 * 60 * 60 * 1000 + 1);
+
+    expect((await readSession({ editToken: 'token-1' }, deps)).status).toBe(404);
   });
 });
 

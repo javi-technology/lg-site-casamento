@@ -1,8 +1,20 @@
 import { parseDocument, type DocumentError, type ParsedDocument } from './document';
-import { isBeforeDeadline } from './dates';
+import { isBeforeDeadline, RSVP_DEADLINE } from './dates';
 import { sha256 } from './hash';
 import { cleanName, hasFirstAndLastName, MAX_NAME_LENGTH, nameKey } from './name';
-import type { RateLimiter, RsvpRepository } from './store';
+import type { RateLimiter, RsvpRepository, StoredSession } from './store';
+
+/** A sessão de edição vale 24 horas a partir da primeira resposta, ou até o prazo, o que vier antes. */
+export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
+function sessionExpiry(createdAt: Date): Date {
+  return new Date(Math.min(createdAt.getTime() + SESSION_TTL_MS, RSVP_DEADLINE.getTime()));
+}
+
+/** Token vencido vale como "fora da sessão": não altera nem lê a resposta. */
+function activeSession(session: StoredSession | null, now: Date): StoredSession | null {
+  return session !== null && now.getTime() <= session.expireAt.getTime() ? session : null;
+}
 
 export interface RsvpDeps {
   repo: RsvpRepository;
@@ -116,7 +128,7 @@ export async function submitRsvp(
   const key = nameKey(valid.name);
   return deps.repo.runTransaction<Result<SubmitBody>>(async (tx) => {
     const tokenHash = valid.editToken === null ? null : sha256(valid.editToken);
-    const session = tokenHash === null ? null : await tx.getSession(tokenHash);
+    const session = activeSession(tokenHash === null ? null : await tx.getSession(tokenHash), now);
     const previousKey = session?.responseKey ?? null;
     const previous = previousKey === null ? null : await tx.getResponse(previousKey);
     const existing = previousKey === key ? previous : await tx.getResponse(key);
@@ -149,9 +161,11 @@ export async function submitRsvp(
     }
 
     const editToken = session && valid.editToken !== null ? valid.editToken : deps.newToken();
+    const sessionCreatedAt = session?.createdAt ?? now;
     tx.setSession(tokenHash && session ? tokenHash : sha256(editToken), {
       responseKey: key,
-      createdAt: session?.createdAt ?? now,
+      createdAt: sessionCreatedAt,
+      expireAt: session?.expireAt ?? sessionExpiry(sessionCreatedAt),
     });
 
     return {
@@ -169,14 +183,15 @@ export async function submitRsvp(
 
 export async function readSession(
   input: unknown,
-  deps: Pick<RsvpDeps, 'repo'>,
+  deps: Pick<RsvpDeps, 'repo' | 'now'>,
 ): Promise<Result<SessionBody>> {
   const token = asRecord(input)['editToken'];
-  const response =
+  const found =
     typeof token === 'string' && token !== ''
-      ? await deps.repo.getSessionResponse(sha256(token))
+      ? await deps.repo.getSessionWithResponse(sha256(token))
       : null;
-  if (response === null) {
+  const response = activeSession(found?.session ?? null, deps.now()) ? found?.response : null;
+  if (!response) {
     return { status: 404, body: { ok: false, error: 'not-found' } };
   }
   return { status: 200, body: { ok: true, name: response.name, attending: response.attending } };

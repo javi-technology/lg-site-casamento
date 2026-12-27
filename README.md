@@ -86,21 +86,22 @@ Paulo; depois disso o servidor responde 410 e a tela mostra o prazo encerrado.
   `functions/src/rsvp/document.ts` (um teste garante).
 - **Exibição:** o documento nunca volta em resposta da API, mensagem de erro ou log, nem para o
   próprio convidado. Os logs têm só o evento e o status HTTP.
-- **Descarte:** o job `purgeRsvp` roda todo dia às 0h05 (America/Sao_Paulo) e, a partir de
-  **15/03/2027** (30 dias depois do casamento), apaga as quatro coleções abaixo. Antes disso não
-  faz nada. Testado no emulador com relógio simulado (`functions/src/rsvp/purge.emulator.spec.ts`).
+- **Descarte:** o job `purgeRsvp` roda todo dia às 0h05 (America/Sao_Paulo). Todo dia ele apaga
+  as sessões de edição e as janelas do limite por IP vencidas (`expireAt` no passado); a partir de
+  **15/03/2027** (30 dias depois do casamento), apaga as quatro coleções abaixo. Por isso não é
+  preciso criar política de TTL no Firestore. Testado no emulador com relógio simulado (`functions/src/rsvp/purge.emulator.spec.ts`).
 
 ### Coleções do Firestore
 
 Todas fechadas ao cliente em `firestore.rules` (nenhuma leitura ou escrita, nem autenticado; testado
 no emulador). Só as Cloud Functions, pelo Admin SDK, leem e escrevem.
 
-| Coleção            | ID                                 | Conteúdo                                      | Quem acessa                  |
-| ------------------ | ---------------------------------- | --------------------------------------------- | ---------------------------- |
-| `rsvpResponses`    | SHA-256 do nome normalizado        | `name`, `attending`, `createdAt`, `updatedAt` | noivos (console / Admin SDK) |
-| `rsvpDocuments`    | o mesmo ID da resposta             | `type` (`cpf` ou `rg`), `value`, `createdAt`  | noivos (console / Admin SDK) |
-| `rsvpEditSessions` | SHA-256 do token de edição         | `responseKey`, `createdAt`                    | só a função                  |
-| `rsvpRateLimits`   | SHA-256 do IP (o IP não é gravado) | `windowStart`, `count`                        | só a função                  |
+| Coleção            | ID                                   | Conteúdo                                      | Quem acessa                  |
+| ------------------ | ------------------------------------ | --------------------------------------------- | ---------------------------- |
+| `rsvpResponses`    | SHA-256 do nome normalizado          | `name`, `attending`, `createdAt`, `updatedAt` | noivos (console / Admin SDK) |
+| `rsvpDocuments`    | o mesmo ID da resposta               | `type` (`cpf` ou `rg`), `value`, `createdAt`  | noivos (console / Admin SDK) |
+| `rsvpEditSessions` | SHA-256 do token de edição           | `responseKey`, `createdAt`, `expireAt`        | só a função                  |
+| `rsvpRateLimits`   | HMAC-SHA-256 do IP com chave secreta | `windowStart`, `count`, `expireAt`            | só a função                  |
 
 O ID da resposta vem do nome normalizado (sem acento, sem caixa e sem espaços extras), o que torna
 a checagem de nome duplicado atômica: um segundo envio com o mesmo nome, fora da sessão, recebe 409
@@ -114,7 +115,10 @@ dele em `rsvpEditSessions` e devolve o token. A tela guarda o token na `sessionS
 (chave `rsvp.editToken`; nunca nome, resposta ou documento). Com ele, "Alterar minha resposta"
 reenvia a resposta sem pedir documento para identificar; o documento nunca vem preenchido e, se a
 pessoa passar a recusar, o servidor apaga o documento guardado. Recarregar a mesma aba mantém a
-sessão; outra aba ou outro dia não tem o token, e o caminho é o WhatsApp. "Responder por outra
+sessão; outra aba ou outro dia não tem o token, e o caminho é o WhatsApp. No servidor, a sessão
+vale **24 horas** a partir da primeira resposta, ou até o prazo de 13/01/2027 às 23h59, o que vier
+antes, e não renova ao alterar. Um token vencido é tratado como "fora da sessão": não lê a
+resposta e, ao enviar, cai na checagem de nome duplicado (caminho do WhatsApp). "Responder por outra
 pessoa" cria outra resposta e o token novo passa a valer.
 
 ### Anti-abuso
@@ -122,6 +126,21 @@ pessoa" cria outra resposta e o token novo passa a valer.
 Campo honeypot (`website`, fora da árvore de acessibilidade e do Tab): preenchido, a API responde
 como sucesso e não grava nada. Limite de 20 envios por IP por hora (janela fixa, em
 `functions/src/index.ts`), com 429 tratado na tela como falha de envio.
+
+O ID da janela é o **HMAC-SHA-256 do IP** com uma chave secreta, e não o SHA-256 puro: o espaço
+do IPv4 é pequeno, e um hash sem chave seria revertido por força bruta. A chave fica no Secret
+Manager (`RSVP_IP_HMAC_KEY`, via `defineSecret`). Escolhemos o segredo fixo em vez de uma chave
+diária porque é o mais simples: não exige guardar nem rodar chaves, e as janelas duram uma hora e
+saem no descarte diário de qualquer forma. Sem a chave em produção, a função falha em vez de gravar
+um hash reversível. Nos emuladores, `npm run emulators` e `npm run emulators:smoke` criam
+`functions/.secret.local` (ignorado pelo git) com uma chave fictícia; os testes usam uma chave fixa
+de teste.
+
+Antes do primeiro deploy, crie a chave (valor aleatório, nunca no repositório):
+
+```sh
+openssl rand -base64 32 | firebase functions:secrets:set RSVP_IP_HMAC_KEY --data-file=-
+```
 
 ### Como os noivos consultam as respostas
 

@@ -6,7 +6,7 @@ import type {
   StoredResponse,
   StoredSession,
 } from './store';
-import { sha256 } from './hash';
+import { hmacSha256 } from './hash';
 
 /** Repositório em memória para os testes de unidade; o de produção é o do Firestore. */
 export class MemoryRsvpRepository implements RsvpRepository {
@@ -32,19 +32,23 @@ export class MemoryRsvpRepository implements RsvpRepository {
     return result;
   }
 
-  getSessionResponse(tokenHash: string): Promise<StoredResponse | null> {
+  getSessionWithResponse(
+    tokenHash: string,
+  ): Promise<{ session: StoredSession; response: StoredResponse | null } | null> {
     const session = this.sessions.get(tokenHash);
-    return Promise.resolve(session ? (this.responses.get(session.responseKey) ?? null) : null);
+    return Promise.resolve(
+      session ? { session, response: this.responses.get(session.responseKey) ?? null } : null,
+    );
   }
 }
 
 export class MemoryRateLimiter implements RateLimiter {
   private readonly windows = new Map<string, { start: number; count: number }>();
 
-  constructor(private readonly options: { max: number; windowMs: number }) {}
+  constructor(private readonly options: { max: number; windowMs: number; key: string }) {}
 
   hit(ip: string, now: Date): Promise<boolean> {
-    const key = sha256(ip);
+    const key = hmacSha256(this.options.key, ip);
     const current = this.windows.get(key);
     const nowMs = now.getTime();
     const window =
