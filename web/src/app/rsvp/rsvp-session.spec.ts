@@ -40,12 +40,39 @@ describe('RsvpSessionStore', () => {
     expect(TestBed.inject(RSVP_STORAGE)).toBe(window.sessionStorage);
   });
 
-  it('funciona sem armazenamento (navegador bloqueando)', () => {
+  it('sem armazenamento, guarda o token na memória da tela', () => {
     TestBed.configureTestingModule({ providers: [{ provide: RSVP_STORAGE, useValue: null }] });
     const store = TestBed.inject(RsvpSessionStore);
 
     store.save('abc');
+    expect(store.token()).toBe('abc');
 
+    store.clear();
+    expect(store.token()).toBeNull();
+  });
+
+  it('se o storage lançar ao gravar, ainda guarda na memória', () => {
+    const storage = memoryStorage();
+    storage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: RSVP_STORAGE, useValue: storage }] });
+    const store = TestBed.inject(RsvpSessionStore);
+
+    store.save('abc');
+
+    expect(store.token()).toBe('abc');
+  });
+
+  it('clear limpa a memória e o storage', () => {
+    const storage = memoryStorage();
+    TestBed.configureTestingModule({ providers: [{ provide: RSVP_STORAGE, useValue: storage }] });
+    const store = TestBed.inject(RsvpSessionStore);
+    store.save('abc');
+
+    store.clear();
+
+    expect(storage.getItem(SESSION_KEY)).toBeNull();
     expect(store.token()).toBeNull();
   });
 });

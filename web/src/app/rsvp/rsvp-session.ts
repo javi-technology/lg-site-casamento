@@ -21,28 +21,32 @@ export const SESSION_KEY = 'rsvp.editToken';
 @Injectable({ providedIn: 'root' })
 export class RsvpSessionStore {
   private readonly storage = inject(RSVP_STORAGE);
+  /** Cópia em memória: sem storage (bloqueado ou cheio), a alteração vale até recarregar. */
+  private memoryToken: string | null = null;
 
   token(): string | null {
     try {
-      return this.storage?.getItem(SESSION_KEY) ?? null;
+      return this.storage?.getItem(SESSION_KEY) ?? this.memoryToken;
     } catch {
-      return null;
+      return this.memoryToken;
     }
   }
 
   save(token: string): void {
+    this.memoryToken = token;
     try {
       this.storage?.setItem(SESSION_KEY, token);
     } catch {
-      // Sem armazenamento, a alteração só vale até recarregar.
+      // Fica só na memória.
     }
   }
 
   clear(): void {
+    this.memoryToken = null;
     try {
       this.storage?.removeItem(SESSION_KEY);
     } catch {
-      // Nada a limpar.
+      // Nada a limpar no storage.
     }
   }
 }
