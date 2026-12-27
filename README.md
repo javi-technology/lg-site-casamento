@@ -3,7 +3,8 @@
 Site de casamento: lista de presentes, orientações aos convidados e confirmação de presença.
 
 Hoje o site tem a página inicial do convite (issue #3), a confirmação de presença com proteção de
-dados (issue #5, abaixo) e a função `health`. A lista de presentes (#6) ainda é placeholder.
+dados (issue #5, abaixo), a lista de presentes com pagamento pelo Mercado Pago (issue #6, abaixo) e a
+função `health`.
 
 ## Stack
 
@@ -409,6 +410,121 @@ O `@grpc/grpc-js` 1.9 (5 alertas altos, issue #5) vinha só dos testes de regras
 `@firebase/rules-unit-testing` 5 → `firebase` 12 → `@firebase/firestore`. Foi corrigido sem
 override, atualizando as devDependencies de `functions` para `@firebase/rules-unit-testing` 6 e
 `firebase` 13.5, que usam o `@grpc/grpc-js` 1.14 (o mesmo do `firebase-admin`).
+
+## Lista de presentes e pagamento (issue #6)
+
+`/lista-de-presentes` mostra o catálogo com cotas por quantidade, e `/lista-de-presentes/<id>/presentear`
+cobra pelo próprio site com o **Payment Brick** do Mercado Pago (checkout transparente: cartão de
+crédito à vista e Pix). Os dados do cartão são tokenizados no navegador pelo Mercado Pago e nunca
+passam pelo nosso servidor.
+
+A função `api` atende `/api/**` no Hosting. No `firebase.json`, as rotas do RSVP (`/api/rsvp` e
+`/api/rsvp/session` → `rsvp`, issue #5) ficam **antes** de `/api/**`, senão o Hosting mandaria o
+RSVP para a `api`. `functions/src/firebase-config.spec.ts` confere essa ordem.
+
+### Como funciona
+
+1. **Seus dados**: nome, mensagem (opcional, até 200 caracteres) e e-mail. Ao continuar, a função
+   `api` cria uma **reserva de 15 minutos** de uma unidade, numa transação do Firestore (duas
+   pessoas nunca levam a última unidade).
+2. **Pagamento**: o Brick é montado só depois da reserva. O pagamento vai para `POST /api/pagamentos`
+   com o token do cartão (ou Pix); o **valor vem sempre da reserva**, nunca do navegador. Cada
+   tentativa usa `X-Idempotency-Key` própria e `external_reference` igual ao id da reserva.
+3. **Pix**: o Mercado Pago só aceita validade de 30 minutos a 30 dias, então o Pix vale 31 minutos e a
+   reserva se estende até ele vencer (regra confirmada pelo Vinicius). Cartão em análise segura a cota até o resultado.
+4. **Confirmação**: a função `mercadoPagoWebhook` confere o `x-signature`, consulta o pagamento na API e
+   aplica a transição de forma atômica e idempotente. Aprovado baixa a cota uma vez só; recusado ou
+   cancelado depois do prazo libera a cota; Pix pago depois de a cota acabar é **estornado
+   automaticamente** (chave de idempotência fixa por pagamento).
+5. A função agendada `expireGiftReservations` libera a cada minuto as reservas vencidas (a reserva
+   também libera vencidas do mesmo presente na hora).
+
+O navegador guarda só a chave da reserva (UUID) no `localStorage`; o estado vem sempre do servidor.
+
+### Dados no Firestore
+
+| Coleção        | Conteúdo                                                                                            | Leitura pelo cliente |
+| -------------- | --------------------------------------------------------------------------------------------------- | -------------------- |
+| `gifts`        | `name`, `imageUrl`, `priceCents`, `quantityTotal`, `quantityRemaining`, `quantityReserved`, `order` | pública (só leitura) |
+| `reservations` | reserva, status do pagamento, id do pagamento                                                       | nenhuma              |
+| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console)                        | nenhuma              |
+| `refunds`      | estornos automáticos                                                                                | nenhuma              |
+
+O CPF pedido pelo Mercado Pago vai direto para ele e não é gravado. Os logs só têm ids e status.
+
+**Catálogo real**: cadastre cada presente em `gifts` (id do documento vira a URL) com
+`quantityRemaining` igual a `quantityTotal` e `quantityReserved: 0`. Preço em centavos
+(`12000` = R$ 120,00). `order` define a posição na lista.
+
+**Seed de exemplo** (só emulador, recusa projeto que não seja `demo-`): com os emuladores no ar,
+`npm run seed:emulator -w functions` grava três presentes marcados "(exemplo)".
+
+### Configuração do Mercado Pago
+
+Nas Functions, via Secret Manager (`defineSecret`):
+
+```sh
+firebase functions:secrets:set MERCADO_PAGO_ACCESS_TOKEN
+firebase functions:secrets:set MERCADO_PAGO_PUBLIC_KEY
+firebase functions:secrets:set MERCADO_PAGO_WEBHOOK_SECRET
+```
+
+A public key chega ao site por `GET /api/config`, então o web não precisa de rebuild para trocá-la.
+Parâmetros (em `functions/.env.<projeto>` ou no prompt do deploy):
+
+| Parâmetro                  | Padrão | Uso                                  |
+| -------------------------- | ------ | ------------------------------------ |
+| `MERCADO_PAGO_WEBHOOK_URL` | vazio  | `notification_url` de cada pagamento |
+| `DONOR_NAME_ENABLED`       | `true` | pede "Seu nome"                      |
+| `DONOR_MESSAGE_ENABLED`    | `true` | pede "Mensagem para os noivos"       |
+
+No painel do Mercado Pago (Suas integrações → Webhooks), aponte o evento **Pagamentos** para a URL da
+função `mercadoPagoWebhook` (`https://us-central1-<projeto>.cloudfunctions.net/mercadoPagoWebhook`) e
+copie a assinatura secreta para `MERCADO_PAGO_WEBHOOK_SECRET`.
+
+Nos emuladores, os segredos vêm de `functions/.secret.local` (no `.gitignore`), com valores falsos
+(`npm run emulators` e `npm run emulators:smoke` criam os que faltarem):
+
+```
+MERCADO_PAGO_ACCESS_TOKEN=fake-emulador
+MERCADO_PAGO_PUBLIC_KEY=TEST-chave-publica-emulador
+MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
+```
+
+### Testes
+
+- `npm test` roda os testes de unidade. Os que usam o Firestore (`*.emulator.spec.ts`: reservas,
+  corrida na última unidade, pagamentos, webhook, estorno, API e as regras) rodam em
+  `npm run test:emulator`, que sobe o emulador (precisa de Java). O Mercado Pago é simulado em
+  memória: nenhum teste acessa a rede.
+- `npm run emulators:smoke` sobe Hosting, Functions e Firestore e confere, pelos rewrites, o RSVP
+  (`/api/rsvp`) e a lista de presentes (`/api/config`, `/api/presentes`, `/api/reservas/status`).
+  `scripts/ensure-secret-local.mjs` completa `functions/.secret.local` com os segredos falsos que
+  faltarem, sem trocar os existentes.
+- `npm run e2e -w web` testa o layout da lista e da página Presentear com a API e o SDK do Mercado
+  Pago simulados. `PRINTS_DIR=<pasta> npx playwright test --project=exemplo prints` (em `web/`) gera
+  os prints dos estados.
+
+### Antes do primeiro deploy
+
+- Criar as credenciais do Mercado Pago (conta dos noivos) e gravar os três segredos acima.
+- Configurar o webhook no painel e `MERCADO_PAGO_WEBHOOK_URL`.
+- Cadastrar o catálogo real em `gifts` (fotos em `web/public` ou URLs).
+- Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
+  página Presentear (há um `TODO(#6)` em `give-gift.html`).
+- Publicar os índices de `firestore.indexes.json` (`firebase deploy --only firestore:indexes`).
+- Testar um pagamento real em sandbox com as credenciais de teste antes de abrir aos convidados,
+  num celular: conferir no Brick real a área de toque, o foco visível e o contraste dos rádios e
+  campos (o tema em `payment-brick.ts` não controla a área de toque).
+- Fechar a URL direta da função `api` (`https://us-central1-<projeto>.cloudfunctions.net/api`):
+  decidir o `ingress` e o App Check. O limite por IP confia no `fastly-client-ip` do Hosting, que
+  quem chama a URL direta pode forjar.
+- **Limite por IP na memória (trade-off aceito)**: cada instância da `api` conta sozinha, então o
+  limite real é o configurado vezes o número de instâncias. Por isso a `api` roda com
+  `maxInstances: 3` (no pior caso, 3× o limite de `API_RATE_LIMITS` em
+  `functions/src/http/rate-limit.ts`). Para um casamento, 3 instâncias sobram e o limite continua
+  barrando abuso casual sem custo de Firestore por requisição. Se o tráfego crescer ou o abuso for
+  real, trocar por um contador no Firestore, como o do RSVP (#5).
 
 ## Fluxo de trabalho
 

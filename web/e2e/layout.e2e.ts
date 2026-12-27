@@ -47,7 +47,7 @@ for (const { width, label } of WIDTHS) {
       test(`${path} tem alvos de toque de 44 px (botões de 48 px)`, async ({ page }) => {
         await open(page, width, path);
 
-        const targets = await page.locator('a, button').evaluateAll((els) =>
+        const targets = await page.locator('a:visible, button:visible').evaluateAll((els) =>
           els.map((el) => {
             const box = el.getBoundingClientRect();
             return {
@@ -179,7 +179,7 @@ test('todo elemento focável mostra o anel de foco de 3 px #1F3A8A com afastamen
   page,
 }) => {
   await open(page, 390, '/');
-  const count = await page.locator('a, button').count();
+  const count = await page.locator('a:visible, button:visible').count();
 
   for (let i = 0; i < count; i++) {
     await page.keyboard.press('Tab');

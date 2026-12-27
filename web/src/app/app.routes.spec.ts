@@ -18,10 +18,6 @@ describe('rotas', () => {
     return { page: harness.routeNativeElement as HTMLElement, harness };
   }
 
-  function text(el: Element | null | undefined): string {
-    return (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
-  }
-
   it('a raiz mostra o convite com o título da aba definido', async () => {
     const { harness } = await navigate('/');
 
@@ -35,19 +31,6 @@ describe('rotas', () => {
     expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(RsvpPage);
     expect(TestBed.inject(Title).getTitle()).toBe('Confirmar presença · Vamos nos casar');
   });
-
-  it.each([['/lista-de-presentes', 'Lista de presentes']])(
-    '%s é um placeholder com h1 "%s" e link de voltar ao convite',
-    async (url, heading) => {
-      const { page } = await navigate(url);
-
-      expect(text(page.querySelector('main h1'))).toBe(heading);
-      const back = page.querySelector('a');
-      expect(text(back)).toBe('Voltar ao convite');
-      expect(back?.getAttribute('href')).toBe('/');
-      expect(TestBed.inject(Title).getTitle()).toBe(`${heading} · Vamos nos casar`);
-    },
-  );
 
   it('endereços desconhecidos voltam ao convite', async () => {
     const { harness } = await navigate('/nao-existe');

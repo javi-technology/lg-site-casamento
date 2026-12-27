@@ -1,7 +1,14 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node", "vitest/globals"]
+    "types": ["node", "vitest/globals"],
+    "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "vitest.config.ts", "vitest.emulator.config.ts", "tsup.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "scripts/**/*.ts",
+    "vitest.config.ts",
+    "vitest.emulator.config.ts",
+    "tsup.config.ts"
+  ]
 }

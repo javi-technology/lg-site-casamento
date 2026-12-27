@@ -17,4 +17,18 @@ describe('funções publicadas', () => {
       timeZone: 'America/Sao_Paulo',
     });
   });
+
+  it('publica junto as funções da lista de presentes (#6)', () => {
+    expect(functions.api.__endpoint.httpsTrigger).toBeDefined();
+    expect(functions.mercadoPagoWebhook.__endpoint.httpsTrigger).toBeDefined();
+    expect(functions.expireGiftReservations.__endpoint.scheduleTrigger).toMatchObject({
+      schedule: 'every 1 minutes',
+      timeZone: 'America/Sao_Paulo',
+    });
+    expect(functions.health.__endpoint.httpsTrigger).toBeDefined();
+  });
+
+  it('a api roda em até 3 instâncias: o limite por IP fica na memória de cada uma', () => {
+    expect(functions.api.__endpoint.maxInstances).toBe(3);
+  });
 });
