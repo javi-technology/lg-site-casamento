@@ -2,8 +2,8 @@
 
 Site de casamento: lista de presentes, orientações aos convidados e confirmação de presença.
 
-Por enquanto só a estrutura base (issue #1): uma página inicial de placeholder e uma função
-`health`. As funcionalidades chegam em issues próprias.
+Hoje o site tem a confirmação de presença com proteção de dados (issue #5, abaixo) e a função
+`health`. A página inicial do convite (#3) e a lista de presentes (#6) chegam em issues próprias.
 
 ## Stack
 
@@ -52,6 +52,9 @@ Por enquanto só a estrutura base (issue #1): uma página inicial de placeholder
 | Build                  | `npm run build`                              |
 | Frontend local         | `npm start -w web` (http://localhost:4200)   |
 | Emuladores             | `npm run emulators`                          |
+| Testes no emulador     | `npm run test:emulator`                      |
+| Smoke nos emuladores   | `npm run emulators:smoke`                    |
+| Teste de layout        | `npm run test:layout -w web`                 |
 
 `npm run emulators` faz o build dos dois workspaces e sobe os emuladores de Functions, Firestore e
 Hosting no projeto `demo-lg-site-casamento`:
@@ -65,6 +68,85 @@ Hosting no projeto `demo-lg-site-casamento`:
 
 As portas fogem das padrão para não colidir com outros projetos Firebase rodando na mesma
 máquina; mude em `firebase.json` se precisar.
+
+## Confirmação de presença (issue #5)
+
+Tela em `/confirmar-presenca` (`web/src/app/rsvp/`) e API na função `rsvp`
+(`functions/src/rsvp/`), publicada pelo Hosting em `POST /api/rsvp` (grava) e
+`POST /api/rsvp/session` (lê a resposta da própria sessão). Prazo: 13/01/2027 às 23h59 em São
+Paulo; depois disso o servidor responde 410 e a tela mostra o prazo encerrado.
+
+### Dados e LGPD
+
+- **Coleta:** nome e resposta de todos; RG ou CPF **só de quem confirma**. Na recusa o campo some
+  da tela e, se vier algum documento, o servidor ignora e nunca grava.
+- **Validação nos dois lados:** CPF (11 dígitos) com dígitos verificadores e sem sequência
+  repetida; qualquer outro valor é RG, de 5 a 14 caracteres (letras sem acento, números e barra,
+  depois de tirar pontos, traços e espaços). A regra é igual em `web/src/app/rsvp/document.ts` e
+  `functions/src/rsvp/document.ts` (um teste garante).
+- **Exibição:** o documento nunca volta em resposta da API, mensagem de erro ou log, nem para o
+  próprio convidado. Os logs têm só o evento e o status HTTP.
+- **Descarte:** o job `purgeRsvp` roda todo dia às 0h05 (America/Sao_Paulo) e, a partir de
+  **15/03/2027** (30 dias depois do casamento), apaga as quatro coleções abaixo. Antes disso não
+  faz nada. Testado no emulador com relógio simulado (`functions/src/rsvp/purge.emulator.spec.ts`).
+
+### Coleções do Firestore
+
+Todas fechadas ao cliente em `firestore.rules` (nenhuma leitura ou escrita, nem autenticado; testado
+no emulador). Só as Cloud Functions, pelo Admin SDK, leem e escrevem.
+
+| Coleção            | ID                                 | Conteúdo                                      | Quem acessa                  |
+| ------------------ | ---------------------------------- | --------------------------------------------- | ---------------------------- |
+| `rsvpResponses`    | SHA-256 do nome normalizado        | `name`, `attending`, `createdAt`, `updatedAt` | noivos (console / Admin SDK) |
+| `rsvpDocuments`    | o mesmo ID da resposta             | `type` (`cpf` ou `rg`), `value`, `createdAt`  | noivos (console / Admin SDK) |
+| `rsvpEditSessions` | SHA-256 do token de edição         | `responseKey`, `createdAt`                    | só a função                  |
+| `rsvpRateLimits`   | SHA-256 do IP (o IP não é gravado) | `windowStart`, `count`                        | só a função                  |
+
+O ID da resposta vem do nome normalizado (sem acento, sem caixa e sem espaços extras), o que torna
+a checagem de nome duplicado atômica: um segundo envio com o mesmo nome, fora da sessão, recebe 409
+e a tela pede para falar com os noivos no WhatsApp ou acrescentar um sobrenome, sem expor nada da
+outra resposta.
+
+### Alteração da resposta (mesma aba)
+
+Ao gravar uma resposta nova, o servidor gera um token aleatório de 32 bytes, guarda só o SHA-256
+dele em `rsvpEditSessions` e devolve o token. A tela guarda o token na `sessionStorage` da aba
+(chave `rsvp.editToken`; nunca nome, resposta ou documento). Com ele, "Alterar minha resposta"
+reenvia a resposta sem pedir documento para identificar; o documento nunca vem preenchido e, se a
+pessoa passar a recusar, o servidor apaga o documento guardado. Recarregar a mesma aba mantém a
+sessão; outra aba ou outro dia não tem o token, e o caminho é o WhatsApp. "Responder por outra
+pessoa" cria outra resposta e o token novo passa a valer.
+
+### Anti-abuso
+
+Campo honeypot (`website`, fora da árvore de acessibilidade e do Tab): preenchido, a API responde
+como sucesso e não grava nada. Limite de 20 envios por IP por hora (janela fixa, em
+`functions/src/index.ts`), com 429 tratado na tela como falha de envio.
+
+### Como os noivos consultam as respostas
+
+Por enquanto não há área administrativa (fora do escopo). Consulte pelo
+[console do Firestore](https://console.firebase.google.com/) do projeto (coleções `rsvpResponses`
+e, para a portaria, `rsvpDocuments` com o mesmo ID) ou por um script com o Admin SDK e credenciais
+do projeto, sem salvar cópias fora do Firebase:
+
+```ts
+const db = getFirestore();
+const [responses, documents] = await Promise.all([
+  db.collection('rsvpResponses').get(),
+  db.collection('rsvpDocuments').get(),
+]);
+```
+
+### Testes
+
+- `npm test`: unidade (validação, serviço com repositório em memória, HTTP sem dados pessoais em
+  log, prazo, honeypot, limite por IP; tela com estados, anúncios e foco).
+- `npm run test:emulator`: repositório e limite no Firestore (inclusive envios simultâneos do mesmo
+  nome), descarte com relógio simulado e regras, no emulador.
+- `npm run emulators:smoke`: build e envio real pelo Hosting até o Firestore nos emuladores.
+- `npm run test:layout -w web`: Playwright nas larguras aprovadas, com a API simulada. Com
+  `QA_SCREENSHOTS_DIR=<pasta>`, salva os prints de cada estado em 320, 360 e 1440 px.
 
 ## Projeto Firebase
 
