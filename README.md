@@ -242,7 +242,7 @@ explícito, os testes no emulador usam o mesmo ID, e nenhum script do npm faz de
 O deploy só acontece pelo workflow **Deploy** (`.github/workflows/deploy.yml`), disparado à mão em
 Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O job:
 
-1. roda a trava anti-placeholder (`node scripts/check-launch-ready.mjs`);
+1. instala as dependências e roda a trava anti-placeholder (`node scripts/check-launch-ready.mjs`);
 2. roda formatação, lint, tipos, testes e build;
 3. autentica no Google Cloud por Workload Identity Federation;
 4. confere, só lendo, que cada segredo das Functions tem versão ativa no Secret Manager
@@ -266,13 +266,19 @@ deploys nunca rodam juntos. As actions são fixadas por SHA.
 
 `scripts/check-launch-ready.mjs` falha o deploy (sem imprimir os valores) se:
 
-- `coupleNames` ou `whatsappNumber` em `web/src/app/site-config.ts` estiverem vazios, iguais ao
-  exemplo fictício (os nomes sem diferença de caixa nem de espaços) ou, no WhatsApp, sem DDI 55 +
-  DDD + número; comentários no arquivo são ignorados;
-- o `og:image` em `web/src/index.html` (atributos em qualquer ordem, aspas simples ou duplas) não
-  for uma URL `https` absoluta de domínio real: relativo, host sem ponto, `example.com`,
-  `localhost` ou host com `demo-` falham;
-- `/confirmar-presenca` (#5) ou `/lista-de-presentes` (#6) ainda usarem a página "Em breve".
+- `coupleNames` ou `whatsappNumber` do objeto de `export const siteConfig` em
+  `web/src/app/site-config.ts` estiverem vazios, não forem texto literal, forem iguais ao exemplo
+  fictício (os nomes sem diferença de caixa nem de espaços) ou, no WhatsApp, não tiverem DDI 55 +
+  DDD + número;
+- o `og:image` em `web/src/index.html` não for exatamente uma meta (fora de comentários HTML,
+  atributos em qualquer ordem, aspas simples ou duplas) com URL `https` absoluta de domínio real:
+  relativo, endereço IP (v4 ou v6), host sem ponto, `example.com`, `localhost` ou host com `demo-`
+  falham;
+- `/confirmar-presenca` (#5) ou `/lista-de-presentes` (#6) em `export const routes` ainda usarem a
+  página "Em breve" (`component` ou `loadComponent`), ou não tiverem componente legível.
+
+`site-config.ts` e `app.routes.ts` são lidos pelo AST do TypeScript (pacote `typescript`, por isso
+a trava roda depois do `npm ci`): comentários e outros objetos do arquivo ficam de fora.
 
 O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
 (`functions/src/launch/gift-catalog.ts`): falha se `gifts` estiver vazio, tiver presentes de
@@ -286,7 +292,8 @@ As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive
 (`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
 placeholder, nenhum deploy passa.
 
-Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode localmente com `node scripts/check-launch-ready.mjs`.
+Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode
+localmente com `node scripts/check-launch-ready.mjs` (depois do `npm install`).
 
 ### Autenticação: Workload Identity Federation
 

@@ -42,10 +42,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Primeiro, para falhar rápido: o site não vai ao ar com placeholders.
-      - name: Trava de placeholders (nomes, WhatsApp, og:image e telas #5 e #6)
-        run: node scripts/check-launch-ready.mjs
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -53,6 +49,11 @@ jobs:
 
       - name: Instalar dependências
         run: npm ci
+
+      # Logo depois da instalação (a trava lê o TypeScript pelo pacote typescript), para falhar
+      # rápido: o site não vai ao ar com placeholders.
+      - name: Trava de placeholders (nomes, WhatsApp, og:image e telas #5 e #6)
+        run: node scripts/check-launch-ready.mjs
 
       - name: Formatação
         run: npm run format:check

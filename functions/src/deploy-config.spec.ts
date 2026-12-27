@@ -230,6 +230,13 @@ describe('workflow de deploy', () => {
     expect(check).toBeLessThan(deployIndex);
   });
 
+  it('roda a trava de placeholders depois do npm ci (ela usa o pacote typescript)', () => {
+    const install = index(runs(/^npm ci$/m));
+    const launchCheck = index(runs(/node scripts\/check-launch-ready\.mjs/));
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(launchCheck).toBeGreaterThan(install);
+  });
+
   it('publica com --project lg-site-casamento explícito e sem interação', () => {
     const run = deployStep.run ?? '';
     for (const command of firebaseCommands(run)) {
