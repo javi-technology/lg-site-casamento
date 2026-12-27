@@ -275,6 +275,10 @@ cobra pelo próprio site com o **Payment Brick** do Mercado Pago (checkout trans
 crédito à vista e Pix). Os dados do cartão são tokenizados no navegador pelo Mercado Pago e nunca
 passam pelo nosso servidor.
 
+A função `api` atende `/api/**` no Hosting. No `firebase.json`, as rotas do RSVP (`/api/rsvp` e
+`/api/rsvp/session` → `rsvp`, issue #5) ficam **antes** de `/api/**`, senão o Hosting mandaria o
+RSVP para a `api`. `functions/src/firebase-config.spec.ts` confere essa ordem.
+
 ### Como funciona
 
 1. **Seus dados**: nome, mensagem (opcional, até 200 caracteres) e e-mail. Ao continuar, a função
