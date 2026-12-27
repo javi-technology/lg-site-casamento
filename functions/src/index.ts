@@ -5,6 +5,7 @@ import { setGlobalOptions } from 'firebase-functions/v2';
 import { defineBoolean, defineSecret, defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { requiredSecret } from './config/secrets';
 import { handleHealth } from './health';
 import { createApiHandler } from './http/api';
 import { API_RATE_LIMITS, createRateLimiter } from './http/rate-limit';
@@ -58,7 +59,7 @@ const safeLog: SafeLog = {
 
 let client: { token: string; mp: MercadoPagoClient } | null = null;
 function mercadoPago(): MercadoPagoClient {
-  const token = accessToken.value();
+  const token = requiredSecret('MERCADO_PAGO_ACCESS_TOKEN', accessToken.value());
   if (client?.token !== token)
     client = { token, mp: createMercadoPagoClient({ accessToken: token }) };
   return client.mp;
@@ -89,7 +90,7 @@ export const api = onRequest({ secrets: [accessToken, publicKey], maxInstances: 
     db: db(),
     mercadoPago,
     logger,
-    publicKey: () => publicKey.value(),
+    publicKey: () => requiredSecret('MERCADO_PAGO_PUBLIC_KEY', publicKey.value()),
     notificationUrl: () => webhookUrl.value() || undefined,
     now: () => new Date(),
     rateLimiter,
@@ -105,7 +106,7 @@ export const mercadoPagoWebhook = onRequest(
       db: db(),
       mercadoPago,
       logger,
-      secret: () => webhookSecret.value(),
+      secret: () => requiredSecret('MERCADO_PAGO_WEBHOOK_SECRET', webhookSecret.value()),
       now: () => new Date(),
     })(req, res),
 );
