@@ -24,6 +24,21 @@ describe('brickSettings', () => {
     expect(settings.initialization).toEqual({ amount: 120, payer: { email: 'ana@example.com' } });
   });
 
+  it('ajusta o tema do Brick: cores da paleta, campos de 48 px, borda e foco visíveis', () => {
+    expect(settings.customization.visual.style.customVariables).toMatchObject({
+      baseColor: '#2f4a3f',
+      textPrimaryColor: '#1f2430',
+      textSecondaryColor: '#4b5160',
+      outlinePrimaryColor: '#8c8576',
+      errorColor: '#a3261f',
+      inputVerticalPadding: '12px',
+      inputBorderWidth: '1px',
+      inputFocusedBorderWidth: '2px',
+      inputFocusedBoxShadow: '0 0 0 3px #1f3a8a',
+      inputErrorFocusedBoxShadow: '0 0 0 3px #a3261f',
+    });
+  });
+
   it('renomeia o botão do Brick para "Pagar R$ 120,00", o único botão de pagar', () => {
     expect(settings.customization.visual.texts.formSubmit.replace(/\u00a0/g, ' ')).toBe(
       'Pagar R$ 120,00',

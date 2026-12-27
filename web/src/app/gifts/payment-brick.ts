@@ -37,7 +37,30 @@ export function brickSettings(options: Omit<MountOptions, 'publicKey'>) {
       paymentMethods: { creditCard: 'all', bankTransfer: ['pix'], maxInstallments: 1 },
       visual: {
         texts: { formSubmit: `Pagar ${formatPrice(options.amountCents)}` },
-        style: { theme: 'default', customVariables: { baseColor: '#2f4a3f' } },
+        // Tema com a paleta do site. A API não tem opção de área mínima de toque para os
+        // rádios; os campos ficam com cerca de 48 px pelo preenchimento vertical, e o foco
+        // usa o anel #1F3A8A do site. Conferir no Brick real, em sandbox e num celular.
+        style: {
+          theme: 'default',
+          customVariables: {
+            baseColor: '#2f4a3f',
+            textPrimaryColor: '#1f2430',
+            textSecondaryColor: '#4b5160',
+            outlinePrimaryColor: '#8c8576',
+            outlineSecondaryColor: '#8c8576',
+            errorColor: '#a3261f',
+            successColor: '#2e6b3f',
+            buttonTextColor: '#ffffff',
+            fontSizeMedium: '16px',
+            inputVerticalPadding: '12px',
+            inputHorizontalPadding: '12px',
+            inputBorderWidth: '1px',
+            inputFocusedBorderWidth: '2px',
+            inputFocusedBoxShadow: '0 0 0 3px #1f3a8a',
+            inputErrorFocusedBoxShadow: '0 0 0 3px #a3261f',
+            borderRadiusMedium: '4px',
+          },
+        },
       },
     },
     callbacks: options.callbacks,
