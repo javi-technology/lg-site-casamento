@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Fechado por padrão: nenhuma leitura ou escrita pelo cliente. Cada coleção
+// ganha a sua regra na issue que a criar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
