@@ -78,7 +78,8 @@ export class RsvpPage {
   private readonly firstRadio = viewChild<ElementRef<HTMLInputElement>>('firstRadio');
   private readonly documentField = viewChild<ElementRef<HTMLInputElement>>('documentField');
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
-  private readonly privacyTitle = viewChild<ElementRef<HTMLElement>>('privacyTitle');
+  private readonly privacy = viewChild<ElementRef<HTMLDetailsElement>>('privacy');
+  private readonly privacySummary = viewChild<ElementRef<HTMLElement>>('privacySummary');
 
   constructor() {
     if (!isRsvpOpen(this.now())) {
@@ -138,7 +139,11 @@ export class RsvpPage {
 
   protected goToPrivacy(event: Event): void {
     event.preventDefault();
-    this.privacyTitle()?.nativeElement.focus();
+    const details = this.privacy()?.nativeElement;
+    if (details) {
+      details.open = true;
+    }
+    this.privacySummary()?.nativeElement.focus();
   }
 
   protected async submit(event: Event): Promise<void> {
@@ -211,6 +216,14 @@ export class RsvpPage {
     }
     this.editing.set(true);
     this.view.set('form');
+    this.focusTitle();
+  }
+
+  /** Volta ao cartão da resposta enviada, sem mudar nada. */
+  protected cancelEdit(): void {
+    this.resetForm();
+    this.editing.set(false);
+    this.view.set('done');
     this.focusTitle();
   }
 

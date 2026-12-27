@@ -107,6 +107,14 @@ async function goTo(page: Page, width: number, state: State): Promise<void> {
       await confirming(page);
       await page.getByRole('button', { name: 'Enviar resposta' }).click();
       await expect(page.getByRole('button', { name: 'Enviando…' })).toBeVisible();
+      await page.mouse.move(0, 0); // sem hover, para o print mostrar a cor do estado
+      await expect
+        .poll(() =>
+          page
+            .locator('button[type="submit"]')
+            .evaluate((el) => getComputedStyle(el).backgroundColor),
+        )
+        .toBe('rgb(47, 74, 63)');
       return;
     case 'confirmado':
       await confirming(page);
@@ -191,12 +199,21 @@ for (const { width, label } of WIDTHS) {
         const dir = process.env['QA_SCREENSHOTS_DIR'];
         if (dir && SCREENSHOT_WIDTHS.has(width)) {
           mkdirSync(dir, { recursive: true });
-          await page.screenshot({
-            path: join(dir, `${String(width)}px-${state}.png`),
-            fullPage: true,
-            animations: 'disabled',
-            caret: 'hide',
-          });
+          const shot = (suffix: string) =>
+            page.screenshot({
+              path: join(dir, `${String(width)}px-${state}${suffix}.png`),
+              fullPage: true,
+              animations: 'disabled',
+              caret: 'hide',
+            });
+          await shot('');
+          const details = page.locator('details#como-tratamos-seus-dados');
+          if ((await details.count()) > 0) {
+            await details.evaluate((el: HTMLDetailsElement) => {
+              el.open = true;
+            });
+            await shot('-dados-abertos');
+          }
         }
       });
     }
@@ -219,6 +236,70 @@ for (const { width, label } of WIDTHS) {
     });
   });
 }
+
+/** Razão de contraste WCAG entre duas cores rgb(). */
+function contrast(a: string, b: string): number {
+  const lum = (rgb: string) => {
+    const [r, g, bl] = (rgb.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => {
+      const c = Number(v) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (bl ?? 0);
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+test('"Enviando…" mantém o verde cheio com texto branco (contraste de 9,7:1) e aria-disabled', async ({
+  page,
+}) => {
+  await page.route('**/api/rsvp', () => undefined);
+  await open(page, 390);
+  await confirming(page);
+  const button = page.locator('button[type="submit"]');
+  await button.click();
+  await expect(button).toHaveText('Enviando…');
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await page.mouse.move(0, 0); // sem hover
+
+  const read = () =>
+    button.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return { bg: css.backgroundColor, color: css.color, opacity: css.opacity };
+    });
+  await expect.poll(async () => (await read()).bg).toBe('rgb(47, 74, 63)');
+  const style = await read();
+  expect(style).toEqual({ bg: 'rgb(47, 74, 63)', color: 'rgb(255, 255, 255)', opacity: '1' });
+  expect(Math.round(contrast(style.bg, style.color) * 10) / 10).toBe(9.7);
+});
+
+test('"Presença confirmada!": alterar e outra pessoa com 44 px de toque e aviso em 15 px', async ({
+  page,
+}) => {
+  await goTo(page, 360, 'confirmado');
+
+  for (const name of ['Alterar minha resposta', 'Responder por outra pessoa']) {
+    const box = await page.getByRole('button', { name }).boundingBox();
+    expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
+  }
+  const note = page.getByText('Você pode alterar enquanto esta aba estiver aberta.');
+  expect(await note.evaluate((el) => getComputedStyle(el).fontSize)).toBe('15px');
+});
+
+test('o link "Como tratamos seus dados" abre o bloco recolhido e foca o resumo', async ({
+  page,
+}) => {
+  await open(page, 390);
+  const details = page.locator('details#como-tratamos-seus-dados');
+  await expect(details).not.toHaveAttribute('open');
+  await page.getByLabel('Confirmarei presença').check();
+
+  await page.getByRole('link', { name: 'Como tratamos seus dados' }).click();
+
+  await expect(details).toHaveAttribute('open');
+  await expect(details.locator('summary')).toBeFocused();
+  await expect(page.getByText('Correção ou exclusão:')).toBeVisible();
+});
 
 test('foco: anel de 3 px #1F3A8A com afastamento de 3 px em todos os focáveis do formulário', async ({
   page,

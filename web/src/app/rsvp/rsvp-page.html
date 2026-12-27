@@ -11,6 +11,14 @@
           <h1 #title tabindex="-1" class="font-display text-h1 leading-[1.1] font-semibold">
             Confirme sua presença
           </h1>
+          @if (editing()) {
+            <p data-testid="alterando" class="mt-3 font-semibold">
+              Você está alterando sua resposta.
+            </p>
+            <button type="button" class="text-link" (click)="cancelEdit()">
+              Cancelar alteração
+            </button>
+          }
           <p data-testid="prazo" class="mt-3">Responda até 13/01/2027</p>
 
           <form class="mt-8 flex flex-col gap-6" novalidate (submit)="submit($event)">
@@ -121,7 +129,7 @@
                   <p id="rsvp-document-error" class="error">{{ message }}</p>
                 }
                 @if (showDocumentReset()) {
-                  <p id="rsvp-document-reset" class="hint">
+                  <p id="rsvp-document-reset" class="notice">
                     Por segurança, não mostramos o documento. Informe de novo.
                   </p>
                 }
@@ -250,34 +258,32 @@
       }
     </div>
 
-    <section
-      id="como-tratamos-seus-dados"
-      aria-labelledby="privacy-title"
-      class="card border-line mt-8"
-    >
-      <h2 id="privacy-title" #privacyTitle tabindex="-1" class="font-display text-h2 font-semibold">
-        Como tratamos seus dados
-      </h2>
-      <ul class="mt-4 flex list-disc flex-col gap-2 pl-5">
-        <li><strong>Quem coleta:</strong> os noivos, para organizar o casamento.</li>
-        <li>
-          <strong>Quais dados:</strong> nome, resposta e documento de quem confirma presença (RG ou
-          CPF). De quem não vai, só o nome e a resposta.
-        </li>
-        <li>
-          <strong>Para quê:</strong> o documento serve só para identificar você na portaria no dia
-          do evento.
-        </li>
-        <li>
-          <strong>Quem acessa:</strong> só os noivos. Nada fica visível para outros convidados, e o
-          documento não aparece nem para você depois do envio.
-        </li>
-        <li>
-          <strong>Até quando:</strong> apagamos tudo até 15/03/2027, 30 dias depois do casamento.
-        </li>
-        <li><strong>Correção ou exclusão:</strong> peça aos noivos pelo WhatsApp.</li>
-      </ul>
-    </section>
+    @if (view() !== 'closed') {
+      <details #privacy id="como-tratamos-seus-dados" class="card border-line privacy mt-8">
+        <summary #privacySummary>
+          <h2 class="font-display text-h2 inline font-semibold">Como tratamos seus dados</h2>
+        </summary>
+        <ul class="mt-4 flex list-disc flex-col gap-2 pl-5">
+          <li><strong>Quem coleta:</strong> os noivos, para organizar o casamento.</li>
+          <li>
+            <strong>Quais dados:</strong> nome, resposta e documento de quem confirma presença (RG
+            ou CPF). De quem não vai, só o nome e a resposta.
+          </li>
+          <li>
+            <strong>Para quê:</strong> o documento serve só para identificar você na portaria no dia
+            do evento.
+          </li>
+          <li>
+            <strong>Quem acessa:</strong> só os noivos. Nada fica visível para outros convidados, e
+            o documento não aparece nem para você depois do envio.
+          </li>
+          <li>
+            <strong>Até quando:</strong> apagamos tudo até 15/03/2027, 30 dias depois do casamento.
+          </li>
+          <li><strong>Correção ou exclusão:</strong> peça aos noivos pelo WhatsApp.</li>
+        </ul>
+      </details>
+    }
   </main>
 
   @if (whatsappUrl) {

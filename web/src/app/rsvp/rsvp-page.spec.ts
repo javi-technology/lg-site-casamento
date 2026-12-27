@@ -467,6 +467,12 @@ describe('RsvpPage: depois de enviar', () => {
     expect(describedText(doc())).toContain(
       'Por segurança, não mostramos o documento. Informe de novo.',
     );
+    const reset = must($('#rsvp-document-reset'));
+    expect(reset.classList.contains('hint')).toBe(false);
+    expect(reset.classList.contains('notice')).toBe(true);
+    const editing = must($('[data-testid="alterando"]'));
+    expect(text(editing)).toBe('Você está alterando sua resposta.');
+    expect(must($('h1')).compareDocumentPosition(editing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     api.nextSubmit = () =>
       Promise.resolve({
@@ -488,6 +494,38 @@ describe('RsvpPage: depois de enviar', () => {
     expect(text($('[role="status"]'))).toContain(
       'Resposta atualizada. Vale a última que você enviou.',
     );
+  });
+
+  it('cancelar alteração volta ao cartão de confirmado sem mudar nada', async () => {
+    await render();
+    await fillConfirm();
+    await submit();
+    must(page.querySelector<HTMLButtonElement>('[data-testid="alterar"]')).click();
+    await settle();
+    await choose('nao');
+
+    const cancel = [...page.querySelectorAll('button')].find(
+      (b) => text(b) === 'Cancelar alteração',
+    );
+    must(cancel).click();
+    await settle();
+
+    expect(api.submits).toHaveLength(1);
+    const title = $('h1');
+    expect(text(title)).toBe('Presença confirmada!');
+    expect(document.activeElement).toBe(title);
+    expect(text($('[data-testid="resultado"]'))).not.toContain('Resposta atualizada');
+  });
+
+  it('responder por outra pessoa não mostra o aviso de alteração', async () => {
+    await render();
+    await fillConfirm();
+    await submit();
+
+    must(page.querySelector<HTMLButtonElement>('[data-testid="outra-pessoa"]')).click();
+    await settle();
+
+    expect($('[data-testid="alterando"]')).toBeNull();
   });
 
   it('responder por outra pessoa: formulário vazio, sem token; o novo token passa a valer', async () => {
@@ -588,7 +626,16 @@ describe('RsvpPage: como tratamos seus dados', () => {
     expect(content).toContain('WhatsApp');
   });
 
-  it('o link leva o foco para a seção', async () => {
+  it('fica recolhido num details fechado, com o título no summary', async () => {
+    await render();
+
+    const details = page.querySelector<HTMLDetailsElement>('details#como-tratamos-seus-dados');
+    expect(details).not.toBeNull();
+    expect(details?.open).toBe(false);
+    expect(text(details?.querySelector('summary'))).toBe('Como tratamos seus dados');
+  });
+
+  it('o link abre o details e leva o foco para ele', async () => {
     await render();
     await choose('sim');
 
@@ -598,6 +645,14 @@ describe('RsvpPage: como tratamos seus dados', () => {
     must(link).click();
     await settle();
 
-    expect(document.activeElement?.closest('#como-tratamos-seus-dados')).not.toBeNull();
+    const details = must(page.querySelector<HTMLDetailsElement>('#como-tratamos-seus-dados'));
+    expect(details.open).toBe(true);
+    expect(document.activeElement).toBe(details.querySelector('summary'));
+  });
+
+  it('no prazo encerrado fica escondido', async () => {
+    await render({ now: new Date('2027-01-14T00:00:00-03:00') });
+
+    expect($('#como-tratamos-seus-dados')).toBeNull();
   });
 });
