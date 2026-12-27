@@ -53,9 +53,15 @@ export type PaymentInput =
 export type UpdateOutcome = 'ignored' | 'unchanged' | 'updated' | 'confirmed' | 'refunded';
 
 /** Tempo sem resposta do Mercado Pago antes de procurar o pagamento pela referência. */
-const RECONCILE_AFTER_MS = 30_000;
+export const RECONCILE_AFTER_MS = 30_000;
 /** Intervalo mínimo entre consultas de um pagamento pendente ao Mercado Pago. */
 const RECHECK_AFTER_MS = 15_000;
+/**
+ * Enquanto o pedido ao Mercado Pago está em voo, a cota fica segura por pelo menos este tempo,
+ * acima do timeout do cliente mais a espera da conferência por referência. Sem isso, a expiração
+ * poderia soltar a cota de um Pix ou cartão que o Mercado Pago acabou de criar.
+ */
+export const CREATE_HOLD_MS = 2 * 60_000;
 
 const IN_ANALYSIS = ['in_process', 'authorized', 'in_mediation'];
 const TERMINAL = ['approved', 'rejected', 'cancelled', 'refunded', 'charged_back'];
@@ -148,7 +154,11 @@ export async function startPayment(
       createdAt: Timestamp.fromDate(now),
       pix: null,
     };
-    tx.update(resRef, { attempt, payment });
+    const holdMs = Math.max(
+      res.holdUntil?.toMillis() ?? res.expiresAt.toMillis(),
+      now.getTime() + CREATE_HOLD_MS,
+    );
+    tx.update(resRef, { attempt, payment, holdUntil: Timestamp.fromMillis(holdMs) });
     return { attempt, res, donorEmail: donorSnap.data()?.email ?? '' };
   });
 
@@ -169,7 +179,7 @@ export async function startPayment(
           reservationId: id,
           httpStatus: error.status,
         });
-        await failAttempt(db, resRef, claim.attempt);
+        await failAttempt(db, resRef, claim.attempt, now);
       } else {
         logger.warn('sem resposta do Mercado Pago ao criar o pagamento', {
           reservationId: id,
@@ -184,15 +194,25 @@ export async function startPayment(
   return view;
 }
 
+/**
+ * A tentativa não chegou ao Mercado Pago: a reserva volta ao fim original dos 15 minutos e, se
+ * ele já passou, a cota é liberada.
+ */
 async function failAttempt(
   db: Firestore,
   resRef: DocumentReference<ReservationDoc>,
   attempt: number,
+  now: Date,
 ): Promise<void> {
   await db.runTransaction(async (tx) => {
     const res = (await tx.get(resRef)).data();
-    if (res?.payment?.status === 'creating' && res.payment.attempt === attempt) {
-      tx.update(resRef, { payment: { ...res.payment, status: 'failed' } });
+    if (res?.status !== 'active' || res.payment?.status !== 'creating') return;
+    if (res.payment.attempt !== attempt) return;
+    const gRef = giftRef(db, res.giftId);
+    const giftSnap = await tx.get(gRef);
+    tx.update(resRef, { payment: { ...res.payment, status: 'failed' }, holdUntil: res.expiresAt });
+    if (res.expiresAt.toMillis() <= now.getTime()) {
+      releaseInTx(tx, resRef, 'expired', { ref: gRef, data: giftSnap.data() as GiftDoc });
     }
   });
 }
@@ -361,7 +381,7 @@ export async function refreshReservation(
           (p) => !res.paymentIds.includes(p.id),
         );
         if (found) await applyPaymentUpdate(deps, found, now);
-        else await failAttempt(db, resRef, payment.attempt);
+        else await failAttempt(db, resRef, payment.attempt, now);
       } else if (payment.id && paymentInFlight(payment, now) && payment.status !== 'creating') {
         const checkedAt = (payment as PaymentRecord & { checkedAt?: Timestamp }).checkedAt;
         const lastCheck = checkedAt?.toMillis() ?? payment.createdAt?.toMillis() ?? 0;

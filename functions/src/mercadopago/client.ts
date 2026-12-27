@@ -5,7 +5,7 @@
  */
 
 const BASE_URL = 'https://api.mercadopago.com';
-const TIMEOUT_MS = 15_000;
+export const TIMEOUT_MS = 15_000;
 
 export type MpPaymentStatus =
   | 'pending'

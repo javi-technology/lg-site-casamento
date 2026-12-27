@@ -1,6 +1,9 @@
 import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { FakeMercadoPago, recordingLogger } from '../testing/fake-mercadopago';
+import { TIMEOUT_MS } from '../mercadopago/client';
 import {
+  CREATE_HOLD_MS,
+  RECONCILE_AFTER_MS,
   applyPaymentUpdate,
   cancelWithPayment,
   refreshReservation,
@@ -202,6 +205,79 @@ describe('startPayment fora do prazo', () => {
     await expect(startPayment(deps, pix(), NOW)).rejects.toMatchObject({
       code: 'reservation_not_found',
     });
+  });
+});
+
+describe('criação em voo perto do fim da reserva', () => {
+  const at = (min: number, sec: number) => new Date(NOW.getTime() + (min * 60 + sec) * 1000);
+
+  /** O Mercado Pago criou o Pix, mas a resposta se perdeu (timeout). */
+  async function lostPix(when: Date) {
+    mp.willCreate({ error: 'unavailable' });
+    const view = await startPayment(deps, pix(), when);
+    await mp.createPayment(
+      {
+        external_reference: reservationIdFor(KEY_A),
+        transaction_amount: 120,
+        payment_method_id: 'pix',
+        date_of_expiration: new Date(when.getTime() + 31 * 60_000)
+          .toISOString()
+          .replace('Z', '+00:00'),
+      },
+      'resposta-perdida',
+    );
+    return view;
+  }
+
+  it('segura a cota por mais tempo que o timeout do Mercado Pago somado à conferência', () => {
+    expect(CREATE_HOLD_MS).toBeGreaterThan(TIMEOUT_MS + RECONCILE_AFTER_MS);
+  });
+
+  it('o job de expiração não solta a cota com a criação em voo', async () => {
+    await reserve();
+    await lostPix(at(14, 55));
+
+    expect(await expireReservations(db, at(15, 1))).toBe(0);
+    expect(await gift()).toMatchObject({ quantityReserved: 1 });
+  });
+
+  it('outra reserva não solta a cota com a criação em voo (liberação preguiçosa)', async () => {
+    await reserve();
+    await lostPix(at(14, 55));
+
+    await expect(reserve(KEY_B, at(15, 1))).rejects.toMatchObject({ code: 'reserved_by_other' });
+  });
+
+  it('a conferência acha o Pix perdido depois dos 15 minutos e mantém a cota até ele vencer', async () => {
+    await reserve();
+    await lostPix(at(14, 55));
+    await expireReservations(db, at(15, 1));
+
+    const view = await refreshReservation(deps, KEY_A, at(15, 30));
+
+    expect(view?.state).toBe('pix_pending');
+    expect(await expireReservations(db, at(20, 0))).toBe(0);
+    expect(await gift()).toMatchObject({ quantityReserved: 1 });
+  });
+
+  it('se a conferência não acha nada depois do prazo, solta a cota', async () => {
+    await reserve();
+    mp.willCreate({ error: 'unavailable' });
+    await startPayment(deps, card(), at(14, 55));
+
+    const view = await refreshReservation(deps, KEY_A, at(15, 30));
+
+    expect(view?.state).toBe('expired');
+    expect(await gift()).toMatchObject({ quantityReserved: 0 });
+  });
+
+  it('se o Mercado Pago recusa o pedido dentro do prazo, a reserva volta ao fim original', async () => {
+    await reserve();
+    mp.willCreate({ error: 'request' });
+
+    const view = await startPayment(deps, card(), at(14, 0));
+
+    expect(view).toMatchObject({ state: 'active', expiresAt: minutes(15).toISOString() });
   });
 });
 
