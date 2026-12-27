@@ -245,9 +245,19 @@ Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O j
 1. roda a trava anti-placeholder (`node scripts/check-launch-ready.mjs`);
 2. roda formatação, lint, tipos, testes e build;
 3. autentica no Google Cloud por Workload Identity Federation;
-4. roda `firebase deploy --project lg-site-casamento --non-interactive`, com `--only` escolhido no
+4. confere, só lendo, que cada segredo das Functions tem versão ativa no Secret Manager
+   (`RSVP_IP_HMAC_KEY`, `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY`,
+   `MERCADO_PAGO_WEBHOOK_SECRET`) e que o catálogo de presentes no Firestore é real
+   (`node functions/scripts/check-gift-catalog.ts lg-site-casamento`);
+5. roda `firebase deploy --project lg-site-casamento --non-interactive`, com `--only` escolhido no
    input `only` (`tudo`, o padrão, ou `hosting`, `firestore:rules`, `firestore:indexes`,
    `functions`).
+
+O deploy completo publica o Hosting (`lara-e-greg`), as regras e os índices do Firestore e as
+Functions `health`, `rsvp`, `purgeRsvp`, `api`, `mercadoPagoWebhook` e `expireGiftReservations`. Os
+jobs do Cloud Scheduler de `purgeRsvp` (diário, 00h05 de São Paulo) e `expireGiftReservations` (a
+cada minuto) são criados pelo próprio `firebase deploy`, que também vincula os segredos de
+`defineSecret` às funções que os usam.
 
 Ele usa o Environment `production` (dá para exigir aprovação) e um grupo de concorrência, então dois
 deploys nunca rodam juntos. As actions são fixadas por SHA.
@@ -262,8 +272,12 @@ deploys nunca rodam juntos. As actions são fixadas por SHA.
   `example.com`, `localhost` etc. falham);
 - `/confirmar-presenca` (#5) ou `/lista-de-presentes` (#6) ainda usarem a página "Em breve".
 
-Hoje ela falha de propósito: faltam nomes, WhatsApp, `og:image` do domínio final e a lista de
-presentes (PR #10). Rode localmente com `node scripts/check-launch-ready.mjs`.
+O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
+(`functions/src/launch/gift-catalog.ts`): falha se `gifts` estiver vazio, tiver presentes de
+exemplo (`example: true`, "(exemplo)" no nome ou imagem em `/presentes-exemplo/`) ou itens sem
+`name`, `imageUrl`, `priceCents` ou `quantityTotal`. As mensagens citam só o id do documento.
+
+Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode localmente com `node scripts/check-launch-ready.mjs`.
 
 ### Autenticação: Workload Identity Federation
 
@@ -302,8 +316,9 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    | `roles/datastore.indexAdmin`              | publicar os índices do Firestore                                                              |
    | `roles/cloudfunctions.admin`              | criar e atualizar as Functions                                                                |
    | `roles/run.admin`                         | serviço Cloud Run e invoker público das Functions de 2ª geração                               |
-   | `roles/cloudscheduler.admin`              | criar o job do `purgeRsvp` (e do `expireGiftReservations`, com o #10)                         |
+   | `roles/cloudscheduler.admin`              | criar os jobs do `purgeRsvp` e do `expireGiftReservations`                                    |
    | `roles/secretmanager.viewer`              | o deploy confere se os segredos existem                                                       |
+   | `roles/datastore.viewer`                  | a trava lê o catálogo `gifts` (só leitura)                                                    |
    | `roles/artifactregistry.admin`            | política de limpeza das imagens das Functions                                                 |
    | `roles/firebaseextensions.viewer`         | checagem de extensões do `firebase deploy`                                                    |
    | `roles/serviceusage.serviceUsageConsumer` | o CLI confere as APIs ativas                                                                  |
@@ -318,11 +333,26 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
      --project lg-site-casamento
    ```
 
-   Com o PR #10: `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY` e
-   `MERCADO_PAGO_WEBHOOK_SECRET`. Sem os segredos, o deploy das Functions falha. Dê à conta de
-   runtime `roles/secretmanager.secretAccessor` em cada segredo antes do deploy
-   (`gcloud secrets add-iam-policy-binding RSVP_IP_HMAC_KEY --member=serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor --project lg-site-casamento`);
-   assim a conta de deploy não precisa alterar IAM de segredos.
+   Também os do Mercado Pago (#6), com as credenciais de produção da conta dos noivos:
+   `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY` e `MERCADO_PAGO_WEBHOOK_SECRET` (ver
+   "Configuração do Mercado Pago"). Sem os quatro segredos, o workflow para antes do deploy.
+
+   Dê à conta de runtime (`PROJECT_NUMBER-compute@developer.gserviceaccount.com`)
+   `roles/secretmanager.secretAccessor` em cada um dos quatro antes do deploy, para a conta de deploy
+   não precisar alterar IAM de segredos:
+
+   ```sh
+   for s in RSVP_IP_HMAC_KEY MERCADO_PAGO_ACCESS_TOKEN MERCADO_PAGO_PUBLIC_KEY MERCADO_PAGO_WEBHOOK_SECRET; do
+     gcloud secrets add-iam-policy-binding "$s" --project lg-site-casamento \
+       --member=serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com \
+       --role=roles/secretmanager.secretAccessor
+   done
+   ```
+
+   Os parâmetros `MERCADO_PAGO_WEBHOOK_URL`, `DONOR_NAME_ENABLED` e `DONOR_MESSAGE_ENABLED` usam o
+   padrão no deploy sem interação. Para definir a URL do webhook, versione
+   `functions/.env.lg-site-casamento` com `MERCADO_PAGO_WEBHOOK_URL=<URL da função mercadoPagoWebhook>`
+   (não é segredo) num PR próprio.
 
 4. **Workload Identity Federation** (troque `PROJECT_NUMBER`):
 
@@ -368,7 +398,7 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    ingress fica `all`; a proteção da URL direta é o App Check.
 
 8. **Placeholders**: nomes do casal e WhatsApp em `site-config.ts`, `og:image` absoluto do domínio
-   final em `index.html` e PR #10 (lista de presentes) na `main`, com o catálogo real no Firestore.
+   final em `index.html` e o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
    A trava acima precisa passar.
 
 9. **Primeiro deploy**: Actions → Deploy → Run workflow (`only: tudo`), aprovar no Environment e
@@ -512,7 +542,7 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 - Cadastrar o catálogo real em `gifts` (fotos em `web/public` ou URLs).
 - Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
   página Presentear (há um `TODO(#6)` em `give-gift.html`).
-- Publicar os índices de `firestore.indexes.json` (`firebase deploy --only firestore:indexes`).
+- Publicar os índices de `firestore.indexes.json` pelo workflow Deploy (`only: firestore:indexes`).
 - Testar um pagamento real em sandbox com as credenciais de teste antes de abrir aos convidados,
   num celular: conferir no Brick real a área de toque, o foco visível e o contraste dos rádios e
   campos (o tema em `payment-brick.ts` não controla a área de toque).
