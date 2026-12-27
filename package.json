@@ -16,7 +16,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "emulators": "npm run build && firebase emulators:start"
+    "emulators": "npm run build && firebase emulators:start",
+    "audit:check": "npm audit --omit=dev --audit-level=moderate && npm audit --audit-level=high"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
