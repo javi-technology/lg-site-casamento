@@ -48,7 +48,7 @@ function setup(overrides: Partial<HttpDeps> = {}) {
   };
   const deps: HttpDeps = {
     repo: new MemoryRsvpRepository(),
-    limiter: new MemoryRateLimiter({ max: 20, windowMs: 60_000 }),
+    limiter: new MemoryRateLimiter({ max: 20, windowMs: 60_000, key: 'chave-de-teste' }),
     now: () => new Date('2027-01-10T12:00:00-03:00'),
     newToken: () => 'token-http',
     log,
@@ -96,7 +96,9 @@ describe('handleRsvp', () => {
   });
 
   it('usa o primeiro IP do X-Forwarded-For para o limite', async () => {
-    const { deps } = setup({ limiter: new MemoryRateLimiter({ max: 1, windowMs: 60_000 }) });
+    const { deps } = setup({
+      limiter: new MemoryRateLimiter({ max: 1, windowMs: 60_000, key: 'chave-de-teste' }),
+    });
 
     await call(deps, { body: { name: 'Pessoa Um', attending: false }, xff: '1.1.1.1, 9.9.9.9' });
     const blocked = await call(deps, {

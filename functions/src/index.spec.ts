@@ -5,6 +5,12 @@ describe('funções publicadas', () => {
     expect(functions.rsvp.__endpoint.httpsTrigger).toBeDefined();
   });
 
+  it('rsvp lê a chave do HMAC do IP no Secret Manager', () => {
+    expect(functions.rsvp.__endpoint.secretEnvironmentVariables).toEqual([
+      expect.objectContaining({ key: 'RSVP_IP_HMAC_KEY' }),
+    ]);
+  });
+
   it('publica o descarte agendado todo dia em São Paulo', () => {
     expect(functions.purgeRsvp.__endpoint.scheduleTrigger).toMatchObject({
       schedule: '5 0 * * *',
