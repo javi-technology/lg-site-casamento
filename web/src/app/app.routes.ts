@@ -3,17 +3,12 @@ import { INVITATION } from './invitation';
 import { ComingSoonPage } from './pages/coming-soon/coming-soon';
 import { GiftListPage } from './pages/gift-list/gift-list';
 import { GiveGiftPage } from './pages/give-gift/give-gift';
+import { HomePage } from './pages/home/home';
 
 const SITE_TITLE = INVITATION.heading;
 
-// A raiz é provisória até o convite da issue #3 (PR #8) entrar na main.
 export const routes: Routes = [
-  {
-    path: '',
-    component: ComingSoonPage,
-    data: { heading: SITE_TITLE },
-    title: SITE_TITLE,
-  },
+  { path: '', component: HomePage, title: `${SITE_TITLE} · 13 de fevereiro de 2027` },
   {
     path: 'confirmar-presenca',
     component: ComingSoonPage,
