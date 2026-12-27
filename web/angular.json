@@ -53,6 +53,14 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "exemplo": {
+              "fileReplacements": [
+                {
+                  "replace": "src/app/site-config.ts",
+                  "with": "src/app/site-config.example.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -65,6 +73,9 @@
             },
             "development": {
               "buildTarget": "web:build:development"
+            },
+            "exemplo": {
+              "buildTarget": "web:build:production,exemplo"
             }
           },
           "defaultConfiguration": "development"
