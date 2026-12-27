@@ -28,7 +28,7 @@
   --font-display: 'Cormorant Garamond', 'Cormorant Garamond Fallback', Georgia, serif;
   --font-sans: 'Source Sans 3', 'Source Sans 3 Fallback', Arial, sans-serif;
 
-  --text-h1: clamp(2.5rem, 9vw, 4rem);
+  --text-h1: clamp(2.25rem, 9vw, 4rem);
   --text-h2: 1.5rem;
 
   --color-ivory: #faf7f2;
@@ -76,6 +76,11 @@
     box-sizing: border-box;
     min-height: 100dvh;
     padding: 2.5rem 24px;
+
+    /* Telas estreitas (< 400 px): margem de 16 px para sobrar espaço ao conteúdo. */
+    @media (width < 25rem) {
+      padding-inline: 16px;
+    }
   }
 
   .card {
@@ -86,6 +91,10 @@
     background-color: var(--color-card);
     border: 1px solid var(--color-surface);
     border-radius: 0.25rem;
+
+    @media (width < 25rem) {
+      padding: 2rem 20px;
+    }
 
     @media (width >= 40rem) {
       padding: 3.5rem 3rem;

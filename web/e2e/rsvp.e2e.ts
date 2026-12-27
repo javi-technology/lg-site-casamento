@@ -184,7 +184,9 @@ for (const { width, label } of WIDTHS) {
 
         const card = await page.locator('main .card').first().boundingBox();
         expect(card?.width ?? 0).toBeLessThanOrEqual(36 * 16);
-        expect(card?.x ?? 0).toBeGreaterThanOrEqual(24);
+        // Margem lateral do sistema visual (#3): 16 px abaixo de 400 px, 24 px ou mais acima.
+        if (width < 400) expect(card?.x).toBe(16);
+        else expect(card?.x ?? 0).toBeGreaterThanOrEqual(24);
 
         const dir = process.env['QA_SCREENSHOTS_DIR'];
         if (dir && SCREENSHOT_WIDTHS.has(width)) {
