@@ -778,12 +778,11 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(page.querySelector('#pagamento-brick')).not.toBeNull();
       await brick.submit(PIX_SUBMIT);
       await settle();
-      expect(api.pay).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          method: 'pix',
-          payer: expect.objectContaining({ identification: expect.anything() }),
-        }),
-      );
+      const [input] = api.pay.mock.calls.at(-1) ?? [];
+      expect(input).toMatchObject({
+        method: 'pix',
+        payer: { identification: { type: 'CPF', number: '12345678909' } },
+      });
     });
   });
 
