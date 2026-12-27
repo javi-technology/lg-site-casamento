@@ -281,6 +281,34 @@ describe('criação em voo perto do fim da reserva', () => {
   });
 });
 
+describe('applyPaymentUpdate confere o valor', () => {
+  it('não confirma aprovado com valor diferente da reserva e registra só ids e centavos', async () => {
+    await reserve();
+    const forged = await mp.createPayment(
+      {
+        external_reference: reservationIdFor(KEY_A),
+        transaction_amount: 1,
+        payment_method_id: 'visa',
+      },
+      'valor-errado',
+    );
+
+    const outcome = await applyPaymentUpdate(deps, forged, minutes(2));
+
+    expect(outcome).not.toBe('confirmed');
+    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 1 });
+    expect((await getReservation(db, KEY_A, minutes(2)))?.state).toBe('active');
+    const warn = log.lines.find((line) => line[0] === 'valor do pagamento diverge da reserva');
+    expect(warn?.[1]).toEqual({
+      reservationId: reservationIdFor(KEY_A),
+      paymentId: forged.id,
+      expectedCents: 12000,
+      receivedCents: 100,
+    });
+    expect(log.dump()).not.toMatch(new RegExp(`ana@example|Ana|Felicidades|${CPF}`));
+  });
+});
+
 describe('applyPaymentUpdate (webhook)', () => {
   async function pendingPix() {
     await reserve();

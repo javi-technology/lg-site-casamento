@@ -244,8 +244,12 @@ export async function applyPaymentUpdate(
   if (!reservationId || !/^[0-9a-f]{40}$/.test(reservationId) || !payment.id) return 'ignored';
   const resRef = reservationRef(db, reservationId);
   const rRef = refundRef(db, payment.id);
+  const mismatch: { amounts: { expectedCents: number; receivedCents: number } | null } = {
+    amounts: null,
+  };
 
   const outcome = await db.runTransaction(async (tx): Promise<UpdateOutcome | 'refund'> => {
+    mismatch.amounts = null;
     const resSnap = await tx.get(resRef);
     if (!resSnap.exists) return 'ignored';
     const res = resSnap.data() as ReservationDoc;
@@ -267,6 +271,11 @@ export async function applyPaymentUpdate(
 
     if (payment.status === 'approved') {
       if (res.confirmedPaymentId === payment.id) return 'unchanged';
+      if (payment.amountCents !== res.amountCents) {
+        // Valor diferente do da reserva: nunca confirma. Fica para os noivos conferirem.
+        mismatch.amounts = { expectedCents: res.amountCents, receivedCents: payment.amountCents };
+        return 'ignored';
+      }
       if (refundSnap.exists) {
         return refundSnap.data()?.['status'] === 'done' ? 'unchanged' : 'refund';
       }
@@ -323,6 +332,13 @@ export async function applyPaymentUpdate(
     return 'updated';
   });
 
+  if (mismatch.amounts) {
+    logger.warn('valor do pagamento diverge da reserva', {
+      reservationId,
+      paymentId: payment.id,
+      ...mismatch.amounts,
+    });
+  }
   logger.info('pagamento aplicado', {
     reservationId,
     paymentId: payment.id,
