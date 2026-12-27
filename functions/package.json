@@ -17,8 +17,10 @@
     "firebase-functions": "^7.4.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
+    "firebase": "^12.19.0",
     "tsup": "^9.0.0"
   }
 }
