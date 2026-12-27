@@ -27,4 +27,8 @@ describe('funções publicadas', () => {
     });
     expect(functions.health.__endpoint.httpsTrigger).toBeDefined();
   });
+
+  it('a api roda em até 3 instâncias: o limite por IP fica na memória de cada uma', () => {
+    expect(functions.api.__endpoint.maxInstances).toBe(3);
+  });
 });

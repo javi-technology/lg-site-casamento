@@ -371,7 +371,13 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
   campos (o tema em `payment-brick.ts` não controla a área de toque).
 - Fechar a URL direta da função `api` (`https://us-central1-<projeto>.cloudfunctions.net/api`):
   decidir o `ingress` e o App Check. O limite por IP confia no `fastly-client-ip` do Hosting, que
-  quem chama a URL direta pode forjar; o limite também é por instância, na memória.
+  quem chama a URL direta pode forjar.
+- **Limite por IP na memória (trade-off aceito)**: cada instância da `api` conta sozinha, então o
+  limite real é o configurado vezes o número de instâncias. Por isso a `api` roda com
+  `maxInstances: 3` (no pior caso, 3× o limite de `API_RATE_LIMITS` em
+  `functions/src/http/rate-limit.ts`). Para um casamento, 3 instâncias sobram e o limite continua
+  barrando abuso casual sem custo de Firestore por requisição. Se o tráfego crescer ou o abuso for
+  real, trocar por um contador no Firestore, como o do RSVP (#5).
 
 ## Fluxo de trabalho
 

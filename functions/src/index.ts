@@ -85,7 +85,7 @@ export const purgeRsvp = onSchedule(PURGE_SCHEDULE, async () => {
 });
 
 /** API do site (`/api/**` no Hosting): lista, reserva, estado, cancelamento e pagamento. */
-export const api = onRequest({ secrets: [accessToken, publicKey], maxInstances: 10 }, (req, res) =>
+export const api = onRequest({ secrets: [accessToken, publicKey], maxInstances: 3 }, (req, res) =>
   createApiHandler({
     db: db(),
     mercadoPago,
