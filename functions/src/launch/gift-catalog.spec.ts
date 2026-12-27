@@ -26,6 +26,15 @@ describe('giftCatalogProblems', () => {
     ).toEqual([]);
   });
 
+  it('aceita presente esgotado (restante 0, nada reservado) e reservado até o restante', () => {
+    expect(
+      giftCatalogProblems([
+        gift('esgotado', { quantityRemaining: 0, quantityReserved: 0 }),
+        gift('reservado', { quantityRemaining: 2, quantityReserved: 2, order: 2.5 }),
+      ]),
+    ).toEqual([]);
+  });
+
   it('recusa o catálogo vazio', () => {
     expect(giftCatalogProblems([]).join('\n')).toContain('vazio');
   });
@@ -48,6 +57,18 @@ describe('giftCatalogProblems', () => {
     ['com preço fracionado', { priceCents: 120.5 }],
     ['sem quantidade', { quantityTotal: 0 }],
     ['com quantidade como texto', { quantityTotal: '2' }],
+    ['sem order (some do orderBy da lista)', { order: undefined }],
+    ['com order como texto', { order: '1' }],
+    ['com order infinito', { order: Number.POSITIVE_INFINITY }],
+    ['sem quantityRemaining', { quantityRemaining: undefined }],
+    ['com quantityRemaining como texto', { quantityRemaining: '2' }],
+    ['com quantityRemaining negativo', { quantityRemaining: -1 }],
+    ['com quantityRemaining fracionado', { quantityRemaining: 1.5 }],
+    ['com quantityRemaining acima do total', { quantityRemaining: 3 }],
+    ['sem quantityReserved', { quantityReserved: undefined }],
+    ['com quantityReserved como texto', { quantityReserved: '0' }],
+    ['com quantityReserved negativo', { quantityReserved: -1 }],
+    ['com quantityReserved acima do restante', { quantityRemaining: 1, quantityReserved: 2 }],
   ])('recusa presente %s', (_label, data) => {
     const problems = giftCatalogProblems([gift('incompleto', data)]);
     expect(problems).toHaveLength(1);

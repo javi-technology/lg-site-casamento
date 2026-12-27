@@ -6,8 +6,25 @@ export interface GiftDoc {
   data: Record<string, unknown>;
 }
 
-const positiveInteger = (value: unknown): boolean =>
+const positiveInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0;
+
+const nonNegativeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+/** Estoque coerente: restante entre 0 e o total, reservado entre 0 e o restante (esgotado vale). */
+function validStock(data: Record<string, unknown>): boolean {
+  const total = data['quantityTotal'];
+  const remaining = data['quantityRemaining'];
+  const reserved = data['quantityReserved'];
+  return (
+    positiveInteger(total) &&
+    nonNegativeInteger(remaining) &&
+    nonNegativeInteger(reserved) &&
+    remaining <= total &&
+    reserved <= remaining
+  );
+}
 
 const filledText = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
 
@@ -33,10 +50,13 @@ export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
       !filledText(name) ||
       !filledText(imageUrl) ||
       !positiveInteger(data['priceCents']) ||
-      !positiveInteger(data['quantityTotal'])
+      typeof data['order'] !== 'number' ||
+      !Number.isFinite(data['order']) ||
+      !validStock(data)
     ) {
       problems.push(
-        `gifts/${id}: incompleto (name, imageUrl, priceCents e quantityTotal são obrigatórios).`,
+        `gifts/${id}: incompleto ou incoerente (name, imageUrl, priceCents, order, quantityTotal, ` +
+          'quantityRemaining <= quantityTotal e quantityReserved <= quantityRemaining).',
       );
     }
   }
