@@ -408,6 +408,18 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(statusTexts().join(' ')).not.toContain('Faltam');
     });
 
+    it('logo depois de reservar mostra 15 min, mesmo entre dois tiques do relógio', async () => {
+      await render();
+      clock.t += 900;
+      api.reserve.mockResolvedValue(
+        view({ expiresAt: new Date(clock.t + 15 * 60_000).toISOString() }),
+      );
+
+      await continueToPayment();
+
+      expect(text(page.querySelector('[data-testid="contador"]'))).toContain('(faltam 15 min)');
+    });
+
     it('avisa em role=status só aos 5 minutos e a 1 minuto', async () => {
       await atPayment();
 
@@ -603,6 +615,15 @@ describe('GiveGiftPage (Presentear)', () => {
 
       expect(writeText).toHaveBeenCalledWith('00020126580014br.gov.bcb.pix0136exemplo');
       expect(statusTexts()).toContain('Código copiado');
+    });
+
+    it('se o navegador não deixa copiar, pede para selecionar o código', async () => {
+      await atPix();
+      writeText.mockRejectedValue(new Error('negado'));
+
+      await click(button('Copiar código'));
+
+      expect(statusTexts()).toContain('Não foi possível copiar. Selecione o código e copie.');
     });
 
     it('confere sozinho a cada 5 s e troca para confirmado com o foco no título', async () => {

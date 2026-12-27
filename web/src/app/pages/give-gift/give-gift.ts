@@ -112,7 +112,7 @@ export class GiveGiftPage implements OnInit {
   protected readonly submitting = signal(false);
   protected readonly announcement = signal('');
   protected readonly timerAnnouncement = signal('');
-  protected readonly copied = signal(false);
+  protected readonly copyStatus = signal('');
   protected readonly now = signal(this.clock.now());
 
   protected readonly price = computed(() => {
@@ -349,14 +349,15 @@ export class GiveGiftPage implements OnInit {
     if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
-      this.copied.set(true);
+      this.copyStatus.set('Código copiado');
     } catch {
-      this.copied.set(false);
+      this.copyStatus.set('Não foi possível copiar. Selecione o código e copie.');
     }
   }
 
   /** Leva a tela ao estado que o servidor devolveu. */
   private applyView(view: ReservationView): void {
+    this.now.set(this.clock.now());
     this.view.set(view);
     let next: Step;
     switch (view.state) {
@@ -395,7 +396,7 @@ export class GiveGiftPage implements OnInit {
     const previous = this.step();
     if (next !== 'payment') this.unmountBrick();
     this.step.set(next);
-    if (next !== 'pix') this.copied.set(false);
+    if (next !== 'pix') this.copyStatus.set('');
 
     if (POLLING_STEPS.includes(next)) this.startPolling();
     else this.stopPollingNow();

@@ -55,7 +55,7 @@
               alt=""
               width="112"
               height="84"
-              class="aspect-[4/3] h-auto w-24 shrink-0 rounded bg-surface object-cover sm:w-28"
+              class="aspect-[4/3] h-auto w-24 shrink-0 self-start rounded bg-surface object-cover sm:w-28"
             />
             <div class="min-w-0">
               <p class="text-lg leading-snug font-semibold">{{ view()?.gift?.name ?? g.name }}</p>
@@ -255,8 +255,8 @@
                 <button type="button" class="btn btn-secondary mt-3" (click)="copyPixCode()">
                   Copiar código
                 </button>
-                <p role="status" class="mt-2 min-h-[1.6em] font-semibold text-success">
-                  {{ copied() ? 'Código copiado' : '' }}
+                <p role="status" class="mt-2 min-h-[1.6em] font-semibold">
+                  {{ copyStatus() }}
                 </p>
                 <p class="mt-2">
                   Abra o app do seu banco. Escolha Pix e leia o QR ou cole o código. Volte aqui: a
