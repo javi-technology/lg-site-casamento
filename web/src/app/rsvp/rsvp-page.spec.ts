@@ -61,6 +61,7 @@ interface Setup {
   now?: Date;
   storage?: Storage;
   api?: FakeApi;
+  config?: SiteConfig;
 }
 
 let fixture: ComponentFixture<RsvpPage>;
@@ -79,7 +80,7 @@ async function render(options: Setup = {}): Promise<void> {
       { provide: RsvpApi, useValue: api },
       { provide: RSVP_STORAGE, useValue: storage },
       { provide: NOW, useValue: () => now },
-      { provide: SITE_CONFIG, useValue: CONFIG },
+      { provide: SITE_CONFIG, useValue: options.config ?? CONFIG },
     ],
   });
   fixture = TestBed.createComponent(RsvpPage);
@@ -511,24 +512,78 @@ describe('RsvpPage: depois de enviar', () => {
     expect(deadline.compareDocumentPosition(editing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it('sessão vencida ao alterar: limpa o token e orienta a falar com os noivos', async () => {
-    await render();
+  async function expireWhileEditing(): Promise<void> {
     await fillConfirm();
     await submit();
     must(page.querySelector<HTMLButtonElement>('[data-testid="alterar"]')).click();
     await settle();
     api.nextSubmit = () => Promise.resolve({ kind: 'session-expired' });
     await choose('nao');
-
     await submit();
+  }
+
+  it('sessão vencida: troca o formulário por um cartão com alerta, foco no título e o token limpo', async () => {
+    await render();
+
+    await expireWhileEditing();
 
     expect(storage.getItem(SESSION_KEY)).toBeNull();
-    expect(text($('[role="alert"]'))).toBe(
-      'Não é mais possível alterar esta resposta por aqui. Fale com os noivos no WhatsApp. Para responder por outra pessoa, recarregue a página.',
+    expect($('form')).toBeNull();
+    expect(page.querySelectorAll('input')).toHaveLength(0);
+    expect([...page.querySelectorAll('button')].map((b) => text(b))).not.toContain(
+      'Enviar resposta',
     );
+    const title = must($('h1'));
+    expect(text(title)).toBe('Não é mais possível alterar por aqui.');
+    expect(document.activeElement).toBe(title);
+    const alert = must($('[role="alert"]'));
+    expect(alert.contains(title)).toBe(true);
+    expect(text(alert)).toContain('Para alterar sua resposta, fale com os noivos no WhatsApp.');
+    expect(text(page)).not.toContain('recarregue a página');
+  });
+
+  it('sessão vencida: WhatsApp em nova aba, outra pessoa e lista de presentes', async () => {
+    await render();
+
+    await expireWhileEditing();
+
+    const whatsapp = must(
+      [...page.querySelectorAll('a')].find((a) => text(a) === 'Falar com os noivos no WhatsApp'),
+    );
+    expect(whatsapp.getAttribute('href')).toBe('https://wa.me/5511900000000');
+    expect(whatsapp.getAttribute('target')).toBe('_blank');
+    expect(whatsapp.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(whatsapp.getAttribute('aria-label')).toBe(
+      'Falar com os noivos no WhatsApp, abre em outra aba',
+    );
+    expect(whatsapp.classList.contains('btn-primary')).toBe(true);
+    const list = must(
+      [...page.querySelectorAll('a')].find((a) => text(a) === 'Ver a lista de presentes'),
+    );
+    expect(list.classList.contains('text-link')).toBe(true);
+
+    const other = must(
+      [...page.querySelectorAll('button')].find((b) => text(b) === 'Responder por outra pessoa'),
+    );
+    expect(other.classList.contains('btn-secondary')).toBe(true);
+    other.click();
+    await settle();
+
+    expect(text($('h1'))).toBe('Confirme sua presença');
+    expect(nameInput().value).toBe('');
+    expect(radio('sim').checked || radio('nao').checked).toBe(false);
     expect($('[data-testid="alterando"]')).toBeNull();
-    expect(nameInput().value).toBe('Ana Souza');
-    expect(document.activeElement).toBe($('[role="alert"]'));
+  });
+
+  it('sessão vencida sem WhatsApp configurado: sem o botão, como no rodapé', async () => {
+    await render({ config: { ...CONFIG, whatsappNumber: '' } });
+
+    await expireWhileEditing();
+
+    expect(text($('h1'))).toBe('Não é mais possível alterar por aqui.');
+    expect([...page.querySelectorAll('a')].map((a) => text(a))).not.toContain(
+      'Falar com os noivos no WhatsApp',
+    );
   });
 
   it('depois do envio, o documento não fica na memória da tela', async () => {

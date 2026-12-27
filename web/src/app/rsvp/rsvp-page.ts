@@ -21,7 +21,7 @@ import { hasFirstAndLastName, firstName } from './name';
 import { RsvpApi, type FieldErrors, type SubmitPayload } from './rsvp-api';
 import { RsvpSessionStore } from './rsvp-session';
 
-type View = 'loading' | 'form' | 'done' | 'closed';
+type View = 'loading' | 'form' | 'done' | 'expired' | 'closed';
 type Choice = 'sim' | 'nao' | null;
 type Field = 'name' | 'attending' | 'document';
 type Errors = Partial<Record<Field, string>>;
@@ -79,7 +79,6 @@ export class RsvpPage {
   private readonly firstRadio = viewChild<ElementRef<HTMLInputElement>>('firstRadio');
   private readonly documentField = viewChild<ElementRef<HTMLInputElement>>('documentField');
   private readonly honeypot = viewChild<ElementRef<HTMLInputElement>>('honeypot');
-  private readonly formAlertEl = viewChild<ElementRef<HTMLElement>>('formAlertBox');
   private readonly privacy = viewChild<ElementRef<HTMLDetailsElement>>('privacy');
   private readonly privacySummary = viewChild<ElementRef<HTMLElement>>('privacySummary');
 
@@ -207,13 +206,13 @@ export class RsvpPage {
         this.formAlert.set(MESSAGES.network);
         break;
       case 'session-expired':
-        // O token não vale mais: limpa e orienta; a tela não tenta outra alteração.
+        // O token não vale mais: limpa, descarta o que foi digitado e troca o formulário por um
+        // cartão que leva ao WhatsApp ou a responder por outra pessoa.
         this.session.clear();
+        this.resetForm();
         this.editing.set(false);
-        this.formAlert.set(MESSAGES.sessionExpired);
-        afterNextRender(() => this.formAlertEl()?.nativeElement.focus(), {
-          injector: this.injector,
-        });
+        this.view.set('expired');
+        this.focusTitle();
         break;
     }
   }

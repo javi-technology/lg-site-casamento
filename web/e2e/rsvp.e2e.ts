@@ -147,9 +147,9 @@ async function goTo(page: Page, width: number, state: State): Promise<void> {
       await page.getByRole('button', { name: 'Alterar minha resposta' }).click();
       await page.getByLabel('Não poderei comparecer').check();
       await page.getByRole('button', { name: 'Enviar resposta' }).click();
-      await expect(
-        page.getByText('Não é mais possível alterar esta resposta por aqui.'),
-      ).toBeVisible();
+      await expect(page.locator('h1')).toHaveText('Não é mais possível alterar por aqui.');
+      await expect(page.locator('h1')).toBeFocused();
+      await expect(page.locator('form')).toHaveCount(0);
       return;
     case 'nome-duplicado':
       await confirming(page);

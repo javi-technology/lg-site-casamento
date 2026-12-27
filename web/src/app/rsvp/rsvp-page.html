@@ -162,13 +162,7 @@
               />
             </div>
 
-            <div
-              #formAlertBox
-              role="alert"
-              tabindex="-1"
-              class="error-banner"
-              [class.hidden]="!formAlert()"
-            >
+            <div role="alert" tabindex="-1" class="error-banner" [class.hidden]="!formAlert()">
               {{ formAlert() }}
             </div>
 
@@ -237,6 +231,33 @@
           <p class="hint mt-4 sm:text-center">
             Você pode alterar enquanto esta aba estiver aberta. Depois, fale com os noivos no
             WhatsApp.
+          </p>
+        }
+
+        @case ('expired') {
+          <div role="alert">
+            <h1 #title tabindex="-1" class="font-display text-h1 leading-[1.1] font-semibold">
+              Não é mais possível alterar por aqui.
+            </h1>
+            <p class="mt-4">Para alterar sua resposta, fale com os noivos no WhatsApp.</p>
+          </div>
+          <nav aria-label="Próximos passos" class="mt-8 flex flex-col gap-3 sm:items-center">
+            @if (whatsappUrl) {
+              <a
+                class="btn btn-primary text-center"
+                [href]="whatsappUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Falar com os noivos no WhatsApp, abre em outra aba"
+                >Falar com os noivos no WhatsApp</a
+              >
+            }
+            <button type="button" class="btn btn-secondary" (click)="answerForSomeoneElse()">
+              Responder por outra pessoa
+            </button>
+          </nav>
+          <p class="mt-6 text-center">
+            <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
           </p>
         }
 
