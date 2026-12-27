@@ -7,7 +7,10 @@ describe('HomePage', () => {
   async function render(config: Partial<SiteConfig> = {}): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       imports: [HomePage],
-      providers: [provideRouter([]), { provide: SITE_CONFIG, useValue: { ...siteConfig, ...config } }],
+      providers: [
+        provideRouter([]),
+        { provide: SITE_CONFIG, useValue: { ...siteConfig, ...config } },
+      ],
     });
     const fixture = TestBed.createComponent(HomePage);
     await fixture.whenStable();

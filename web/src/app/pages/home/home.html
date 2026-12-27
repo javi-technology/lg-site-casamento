@@ -1,0 +1,43 @@
+<div class="page">
+  <main class="card text-center">
+    <h1 class="font-display text-h1 leading-[1.1] font-semibold">{{ invitation.heading }}</h1>
+    @if (coupleNames) {
+      <p data-testid="nomes-do-casal" class="font-display mt-3 text-h2 font-medium">
+        {{ coupleNames }}
+      </p>
+    }
+    <div data-testid="filete" aria-hidden="true" class="mx-auto my-8 h-px w-24 bg-gold"></div>
+
+    <p class="text-xl font-semibold">{{ invitation.date }}</p>
+    <p class="mt-1 text-ink-muted">{{ invitation.arrival }}</p>
+
+    <p class="mt-8 text-xl font-semibold">{{ invitation.venue }}</p>
+    <address class="mt-1 select-text not-italic">{{ invitation.address }}</address>
+
+    <p class="mt-8">{{ invitation.dressCode }}</p>
+
+    <nav aria-label="Ações do convite" class="mt-10 flex flex-col gap-3 sm:items-center">
+      <a routerLink="/confirmar-presenca" data-variant="primary" class="btn btn-primary"
+        >Confirmar presença</a
+      >
+      <a
+        [href]="mapUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Como chegar, abre o mapa em outra aba"
+        data-variant="secondary"
+        class="btn btn-secondary"
+        >Como chegar</a
+      >
+      <a routerLink="/lista-de-presentes" data-variant="secondary" class="btn btn-secondary"
+        >Lista de presentes</a
+      >
+    </nav>
+  </main>
+
+  @if (whatsappUrl) {
+    <footer class="mt-8 text-center text-ink-muted">
+      <p>Dúvidas? <a class="text-link" [href]="whatsappUrl">Fale com os noivos no WhatsApp</a>.</p>
+    </footer>
+  }
+</div>

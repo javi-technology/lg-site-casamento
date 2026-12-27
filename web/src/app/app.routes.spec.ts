@@ -6,7 +6,9 @@ import { routes } from './app.routes';
 import { HomePage } from './pages/home/home';
 
 describe('rotas', () => {
-  async function navigate(url: string): Promise<{ page: HTMLElement; harness: RouterTestingHarness }> {
+  async function navigate(
+    url: string,
+  ): Promise<{ page: HTMLElement; harness: RouterTestingHarness }> {
     TestBed.configureTestingModule({
       providers: [provideRouter(routes, withComponentInputBinding())],
     });
