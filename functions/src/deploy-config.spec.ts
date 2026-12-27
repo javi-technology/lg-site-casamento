@@ -13,8 +13,12 @@ function read(path: string): string {
   return readFileSync(resolve(ROOT, path), 'utf8');
 }
 
-function json<T>(path: string): T {
-  return JSON.parse(read(path)) as T;
+function json(path: string): unknown {
+  return JSON.parse(read(path));
+}
+
+function npmScripts(path: string): Record<string, string> {
+  return (json(path) as { scripts?: Record<string, string> }).scripts ?? {};
 }
 
 /** Comandos `firebase ...` de um texto de shell (scripts do npm ou `run` de workflow). */
@@ -52,14 +56,14 @@ function workflow(file: string): Workflow {
 
 describe('.firebaserc', () => {
   it('usa o projeto real lg-site-casamento como padrão', () => {
-    const rc = json<{ projects: Record<string, string> }>('.firebaserc');
+    const rc = json('.firebaserc') as { projects: Record<string, string> };
     expect(rc.projects['default']).toBe(REAL_PROJECT);
   });
 });
 
 describe('firebase.json', () => {
   it('publica o Hosting no site lara-e-greg', () => {
-    const config = json<{ hosting: { site?: string } }>('firebase.json');
+    const config = json('firebase.json') as { hosting: { site?: string } };
     expect(config.hosting.site).toBe('lara-e-greg');
   });
 });
@@ -68,7 +72,7 @@ describe('scripts locais e de CI ficam presos ao projeto demo', () => {
   const packages = ['package.json', 'functions/package.json', 'web/package.json'];
 
   it.each(packages)('todo comando firebase em %s passa --project demo', (file) => {
-    const scripts = json<{ scripts?: Record<string, string> }>(file).scripts ?? {};
+    const scripts = npmScripts(file);
     for (const [name, script] of Object.entries(scripts)) {
       for (const command of firebaseCommands(script)) {
         expect(command, `script ${name}`).toContain(`--project ${DEMO_PROJECT}`);
@@ -77,7 +81,7 @@ describe('scripts locais e de CI ficam presos ao projeto demo', () => {
   });
 
   it('os scripts de emulador existem e chamam o firebase (o teste acima não é vazio)', () => {
-    const scripts = json<{ scripts: Record<string, string> }>('package.json').scripts;
+    const scripts = npmScripts('package.json');
     for (const name of ['emulators', 'test:emulator', 'emulators:smoke']) {
       expect(firebaseCommands(scripts[name] ?? ''), name).not.toEqual([]);
     }
@@ -85,7 +89,7 @@ describe('scripts locais e de CI ficam presos ao projeto demo', () => {
 
   it('nenhum script do npm publica', () => {
     for (const file of packages) {
-      const scripts = json<{ scripts?: Record<string, string> }>(file).scripts ?? {};
+      const scripts = npmScripts(file);
       for (const script of Object.values(scripts)) {
         expect(script).not.toMatch(/firebase\s+(deploy|hosting:channel|functions:secrets:set)/);
       }
