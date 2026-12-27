@@ -202,6 +202,110 @@ ${comment}  coupleNames: '',
     expect(result.output).toContain('og:image');
   });
 
+  it('não aceita valores de outro objeto do arquivo quando siteConfig está vazio', () => {
+    const source = `const rascunho = {
+  coupleNames: 'Maria & João',
+  whatsappNumber: '+55 21 98765-4321',
+};
+export const siteConfig: SiteConfig = {
+  coupleNames: '',
+  whatsappNumber: '',
+  whatsappMessage: '',
+  mapUrl: buildMapUrl('x'),
+};
+`;
+    const result = check({}, { 'web/src/app/site-config.ts': source });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('coupleNames');
+    expect(result.output).toContain('whatsappNumber');
+  });
+
+  it('falha fechado se não houver export const siteConfig', () => {
+    const source = `const siteConfig = { coupleNames: 'Maria & João', whatsappNumber: '+55 21 98765-4321' };`;
+    const result = check({}, { 'web/src/app/site-config.ts': source });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('siteConfig');
+  });
+
+  it('ignora og:image válida dentro de comentário HTML antes da meta real relativa', () => {
+    const html = `<head>
+<!-- <meta property="og:image" content="https://casamento.com.br/og.png" /> -->
+<meta property="og:image" content="/og-image.png" />
+</head>`;
+    const result = check({}, { 'web/src/index.html': html });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('og:image');
+  });
+
+  it('exige exatamente uma meta og:image', () => {
+    const html = `<head>
+<meta property="og:image" content="https://casamento.com.br/og.png" />
+<meta property="og:image" content="https://casamento.com.br/outra.png" />
+</head>`;
+    const result = check({}, { 'web/src/index.html': html });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('og:image');
+  });
+
+  it.each([
+    ['IPv4 público', 'https://8.8.8.8/og.png'],
+    ['IPv4 privado', 'https://192.168.0.10/og.png'],
+    ['IPv4 link-local', 'https://169.254.1.1/og.png'],
+    ['IPv6 privado', 'https://[fd00::1]/og.png'],
+    ['IPv6 link-local', 'https://[fe80::1]/og.png'],
+  ])('falha com og:image em literal IP (%s)', (_label, ogImage) => {
+    const result = check({ ogImage });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('og:image');
+  });
+
+  it.each([
+    ['de linha', `  // { path: 'lista-de-presentes', component: GiftListPage },\n`],
+    ['de bloco', `  /* { path: 'lista-de-presentes', component: GiftListPage }, */\n`],
+  ])('ignora rota válida em comentário %s antes da rota placeholder', (_label, comment) => {
+    const source = `export const routes: Routes = [
+  { path: 'confirmar-presenca', component: RsvpPage },
+${comment}  { path: 'lista-de-presentes', component: ComingSoonPage },
+];
+`;
+    const result = check({}, { 'web/src/app/app.routes.ts': source });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('lista-de-presentes');
+  });
+
+  it('aceita rota com loadComponent real e recusa loadComponent do placeholder', () => {
+    const ok = `export const routes: Routes = [
+  { path: 'confirmar-presenca', component: RsvpPage },
+  {
+    path: 'lista-de-presentes',
+    loadComponent: () => import('./pages/gift-list/gift-list').then((m) => m.GiftListPage),
+  },
+];
+`;
+    expect(check({}, { 'web/src/app/app.routes.ts': ok }).status).toBe(0);
+    const placeholder = ok.replace(
+      "import('./pages/gift-list/gift-list').then((m) => m.GiftListPage)",
+      "import('./pages/coming-soon/coming-soon').then((m) => m.ComingSoonPage)",
+    );
+    const result = check({}, { 'web/src/app/app.routes.ts': placeholder });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('lista-de-presentes');
+  });
+
+  it('não aceita rota de outro array que não seja o routes exportado', () => {
+    const source = `const rascunho = [
+  { path: 'lista-de-presentes', component: GiftListPage },
+];
+export const routes: Routes = [
+  { path: 'confirmar-presenca', component: RsvpPage },
+  { path: 'lista-de-presentes', component: ComingSoonPage },
+];
+`;
+    const result = check({}, { 'web/src/app/app.routes.ts': source });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('lista-de-presentes');
+  });
+
   it('falha se a confirmação de presença (#5) ainda for "Em breve"', () => {
     const result = check({ rsvpComponent: 'ComingSoonPage' });
     expect(result.status).toBe(1);
