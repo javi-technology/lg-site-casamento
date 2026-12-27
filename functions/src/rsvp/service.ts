@@ -32,7 +32,7 @@ export interface FieldErrors {
 export type SubmitBody =
   | { ok: true; editToken: string; name: string; attending: boolean; updated: boolean }
   | { ok: false; error: 'invalid'; fields: FieldErrors }
-  | { ok: false; error: 'duplicate-name' | 'deadline' | 'rate-limited' };
+  | { ok: false; error: 'duplicate-name' | 'session-expired' | 'deadline' | 'rate-limited' };
 
 export type SessionBody =
   { ok: true; name: string; attending: boolean } | { ok: false; error: 'not-found' };
@@ -85,7 +85,8 @@ function validate(
   if (Object.keys(errors).length > 0 || typeof attending !== 'boolean') {
     return { ok: false, fields: errors };
   }
-  const editToken = typeof body['editToken'] === 'string' ? body['editToken'] : null;
+  const editToken =
+    typeof body['editToken'] === 'string' && body['editToken'] !== '' ? body['editToken'] : null;
   return { ok: true, value: { name, attending, document, editToken } };
 }
 
@@ -95,6 +96,10 @@ export async function submitRsvp(
   deps: RsvpDeps,
 ): Promise<Result<SubmitBody>> {
   const now = deps.now();
+  // Depois do prazo, recusa antes de tocar no limite (nem lê nem grava no Firestore).
+  if (!isBeforeDeadline(now)) {
+    return { status: 410, body: { ok: false, error: 'deadline' } };
+  }
   if (!(await deps.limiter.hit(ip, now))) {
     return { status: 429, body: { ok: false, error: 'rate-limited' } };
   }
@@ -115,10 +120,6 @@ export async function submitRsvp(
     };
   }
 
-  if (!isBeforeDeadline(now)) {
-    return { status: 410, body: { ok: false, error: 'deadline' } };
-  }
-
   const validation = validate(body);
   if (!validation.ok) {
     return { status: 400, body: { ok: false, error: 'invalid', fields: validation.fields } };
@@ -129,6 +130,10 @@ export async function submitRsvp(
   return deps.repo.runTransaction<Result<SubmitBody>>(async (tx) => {
     const tokenHash = valid.editToken === null ? null : sha256(valid.editToken);
     const session = activeSession(tokenHash === null ? null : await tx.getSession(tokenHash), now);
+    if (tokenHash !== null && session === null) {
+      // Token vencido ou desconhecido: não altera nem cria outra resposta (evita resposta órfã).
+      return { status: 409, body: { ok: false, error: 'session-expired' } };
+    }
     const previousKey = session?.responseKey ?? null;
     const previous = previousKey === null ? null : await tx.getResponse(previousKey);
     const existing = previousKey === key ? previous : await tx.getResponse(key);

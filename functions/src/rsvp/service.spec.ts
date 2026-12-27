@@ -238,13 +238,30 @@ describe('submitRsvp: fora da sessão', () => {
     expect(result.status).toBe(409);
   });
 
-  it('com um token desconhecido, trata como resposta nova (e cai na checagem de nome)', async () => {
-    const { deps } = setup();
+  it('com um token desconhecido, recusa como sessão vencida sem gravar nada', async () => {
+    const { repo, deps } = setup();
     await submitRsvp(confirm(), '10.0.0.1', deps);
 
     const result = await submitRsvp(decline({ editToken: 'token-de-outra-aba' }), '10.0.0.1', deps);
 
-    expect(result.status).toBe(409);
+    expect(result).toEqual({ status: 409, body: { ok: false, error: 'session-expired' } });
+    expect([...repo.responses.values()][0]?.attending).toBe(true);
+  });
+
+  it('com token desconhecido e nome novo, não cria resposta órfã', async () => {
+    const { repo, deps } = setup();
+    await submitRsvp(confirm(), '10.0.0.1', deps);
+
+    const result = await submitRsvp(
+      decline({ editToken: 'token-de-outra-aba', name: 'Ana Souza Lima' }),
+      '10.0.0.1',
+      deps,
+    );
+
+    expect(result).toEqual({ status: 409, body: { ok: false, error: 'session-expired' } });
+    expect(repo.responses.size).toBe(1);
+    expect(repo.documents.size).toBe(1);
+    expect(repo.sessions.size).toBe(1);
   });
 
   it('o token de uma resposta não altera outra', async () => {
@@ -283,6 +300,19 @@ describe('submitRsvp: prazo', () => {
 });
 
 describe('submitRsvp: anti-abuso', () => {
+  it('depois do prazo, recusa sem gastar o limite do IP', async () => {
+    const hit = vi.fn(() => Promise.resolve(true));
+    const { deps } = setup({
+      now: () => new Date('2027-01-14T00:00:00-03:00'),
+      limiter: { hit },
+    });
+
+    const result = await submitRsvp(decline(), '10.0.0.1', deps);
+
+    expect(result.status).toBe(410);
+    expect(hit).not.toHaveBeenCalled();
+  });
+
   it('honeypot preenchido: responde como sucesso e não grava nada', async () => {
     const { repo, deps } = setup();
 
@@ -343,15 +373,22 @@ describe('validade da sessão de edição', () => {
     expect(result.status).toBe(200);
   });
 
-  it('com token vencido, cai no caminho de fora da sessão (409) e nada muda', async () => {
+  it('com token vencido, recusa com session-expired (409) e nada muda, mesmo com nome novo', async () => {
     let now = BEFORE;
     const { repo, deps } = setup({ now: () => now });
     await submitRsvp(confirm(), '10.0.0.1', deps);
     now = new Date(BEFORE.getTime() + 24 * 60 * 60 * 1000 + 1);
 
     const result = await submitRsvp(decline({ editToken: 'token-1' }), '10.0.0.1', deps);
+    const renamed = await submitRsvp(
+      decline({ editToken: 'token-1', name: 'Outro Nome' }),
+      '10.0.0.1',
+      deps,
+    );
 
-    expect(result).toEqual({ status: 409, body: { ok: false, error: 'duplicate-name' } });
+    expect(result).toEqual({ status: 409, body: { ok: false, error: 'session-expired' } });
+    expect(renamed).toEqual({ status: 409, body: { ok: false, error: 'session-expired' } });
+    expect(repo.responses.size).toBe(1);
     expect([...repo.responses.values()][0]?.attending).toBe(true);
     expect(repo.documents.size).toBe(1);
   });
