@@ -145,6 +145,11 @@ deploy, devDependency), em `@google-cloud/pubsub`, `@opentelemetry/core`, `glob`
 única correção é o `firebase-tools` 16 (major). Reavaliar ao migrar para o `firebase-tools` 16 ou se
 algum desses alertas subir para alta.
 
+O `@grpc/grpc-js` (alta, GHSA-m9gg-hp2v-232j e GHSA-f596-whhp-79r4) vinha do
+`@firebase/rules-unit-testing` 5, usado só nos testes das regras: ele puxava o `firebase` 12, cujo
+Firestore fixava o `@grpc/grpc-js` 1.9. Foi corrigido subindo o pai para o
+`@firebase/rules-unit-testing` 6 (`firebase` 13, `@grpc/grpc-js` 1.14), sem override.
+
 O `tar` (alta) foi corrigido com `overrides` em `package.json`, que força o `tar` 8 dentro do
 `firebase-tools` 15 (mesma versão usada pelo `firebase-tools` 16). O override é escopado a
 `firebase-tools@^15.38.0` (a mesma faixa da devDependency) e deixa de valer sozinho na migração para
@@ -166,7 +171,7 @@ passam pelo nosso servidor.
    com o token do cartão (ou Pix); o **valor vem sempre da reserva**, nunca do navegador. Cada
    tentativa usa `X-Idempotency-Key` própria e `external_reference` igual ao id da reserva.
 3. **Pix**: o Mercado Pago só aceita validade de 30 minutos a 30 dias, então o Pix vale 31 minutos e a
-   reserva se estende até ele vencer. Cartão em análise segura a cota até o resultado.
+   reserva se estende até ele vencer (regra confirmada pelo Vinicius). Cartão em análise segura a cota até o resultado.
 4. **Confirmação**: a função `mercadoPagoWebhook` confere o `x-signature`, consulta o pagamento na API e
    aplica a transição de forma atômica e idempotente. Aprovado baixa a cota uma vez só; recusado ou
    cancelado depois do prazo libera a cota; Pix pago depois de a cota acabar é **estornado
@@ -249,8 +254,6 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 - Fechar a URL direta da função `api` (`https://us-central1-<projeto>.cloudfunctions.net/api`):
   decidir o `ingress` e o App Check. O limite por IP confia no `fastly-client-ip` do Hosting, que
   quem chama a URL direta pode forjar; o limite também é por instância, na memória.
-- Decidir com o Vinicius a regra do Pix de 31 minutos, que estende a reserva de 15 minutos. Os
-  textos da página vêm das constantes em `functions/src/reservations/model.ts` via `GET /api/config`.
 
 ## Fluxo de trabalho
 
