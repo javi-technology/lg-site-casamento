@@ -2,8 +2,8 @@
 
 Site de casamento: lista de presentes, orientações aos convidados e confirmação de presença.
 
-Hoje o site tem a confirmação de presença com proteção de dados (issue #5, abaixo) e a função
-`health`. A página inicial do convite (#3) e a lista de presentes (#6) chegam em issues próprias.
+Hoje o site tem a página inicial do convite (issue #3), a confirmação de presença com proteção de
+dados (issue #5, abaixo) e a função `health`. A lista de presentes (#6) ainda é placeholder.
 
 ## Stack
 
@@ -11,6 +11,8 @@ Hoje o site tem a confirmação de presença com proteção de dados (issue #5, 
 | ---------- | -------------------------------------------------------------------------- |
 | Web        | Angular 22 (standalone, OnPush), Tailwind CSS 4 via `@tailwindcss/postcss` |
 | Testes web | `ng test` (Vitest + jsdom, sem navegador real)                             |
+| Layout     | Playwright (Chromium) + axe-core, em `web/e2e/`                            |
+| Fontes     | Cormorant Garamond e Source Sans 3 via `@fontsource` (sem Google Fonts)    |
 | API        | Cloud Functions 2ª geração, Node 22 + TypeScript, bundle com `tsup`        |
 | Testes API | Vitest                                                                     |
 | Dados      | Firestore (regras fechadas por padrão)                                     |
@@ -22,7 +24,10 @@ Hoje o site tem a confirmação de presença com proteção de dados (issue #5, 
 .
 ├── web/                    # app Angular (workspace npm "web")
 │   ├── src/index.html      # documento com lang="pt-BR"
-│   ├── src/app/            # componente raiz e a página inicial
+│   ├── src/app/            # componente raiz, rotas e páginas (pages/)
+│   ├── src/app/site-config.ts  # configuração do site (nomes, WhatsApp, mapa)
+│   ├── public/og-image.png # imagem de compartilhamento (gerada por scripts/)
+│   ├── e2e/                # teste de layout em navegador (Playwright)
 │   └── .postcssrc.json     # Tailwind CSS 4 via @tailwindcss/postcss
 ├── functions/              # Cloud Functions (workspace npm "functions")
 │   └── src/                # index.ts publica as funções; health.ts e testes *.spec.ts
@@ -49,12 +54,12 @@ Hoje o site tem a confirmação de presença com proteção de dados (issue #5, 
 | Tipos                  | `npm run typecheck`                          |
 | Testes (tudo)          | `npm test`                                   |
 | Testes de um workspace | `npm test -w web` ou `npm test -w functions` |
+| Teste de layout        | `npm run e2e -w web`                         |
 | Build                  | `npm run build`                              |
 | Frontend local         | `npm start -w web` (http://localhost:4200)   |
 | Emuladores             | `npm run emulators`                          |
 | Testes no emulador     | `npm run test:emulator`                      |
 | Smoke nos emuladores   | `npm run emulators:smoke`                    |
-| Teste de layout        | `npm run test:layout -w web`                 |
 
 `npm run emulators` faz o build dos dois workspaces e sobe os emuladores de Functions, Firestore e
 Hosting no projeto `demo-lg-site-casamento`:
@@ -68,6 +73,39 @@ Hosting no projeto `demo-lg-site-casamento`:
 
 As portas fogem das padrão para não colidir com outros projetos Firebase rodando na mesma
 máquina; mude em `firebase.json` se precisar.
+
+## Configuração do convite
+
+O conteúdo fixo do convite (título, data, chegada, local, endereço e traje) fica em
+`web/src/app/invitation.ts`. O que os noivos ainda vão definir fica em
+**`web/src/app/site-config.ts`**; basta trocar o valor e publicar de novo:
+
+| Campo             | Padrão provisório                           | Efeito                                                                                                                                     |
+| ----------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `coupleNames`     | vazio                                       | Nomes entre o título e o filete. Vazio: a página não mostra nomes. Nunca use os nomes de referência do material visual.                    |
+| `whatsappNumber`  | vazio                                       | Número com DDI e DDD, em qualquer formato (`+55 11 91234-5678`); só os dígitos entram no `wa.me`. Vazio: o rodapé de WhatsApp não aparece. |
+| `whatsappMessage` | vazio                                       | Texto que já vem escrito na conversa (opcional, vai codificado no link).                                                                   |
+| `mapUrl`          | busca do Google Maps por Andar43 + endereço | Destino do botão "Como chegar" (abre em outra aba). Pode ser trocado por um link do Waze ou de um local salvo no Maps.                     |
+
+`web/src/app/site-config.example.ts` é um exemplo com dados fictícios, usado só pela
+configuração `exemplo` do Angular (`npx ng serve --configuration exemplo` em `web/`) para o teste
+de layout e os prints. Ele não entra no build de produção.
+
+### Compartilhamento
+
+Os metadados (`og:*`, `robots: noindex`) ficam em `web/src/index.html`. A imagem
+`web/public/og-image.png` é estática; se o texto ou a paleta mudarem, gere de novo com
+`npm run og-image -w web`. Antes de publicar, troque `og:image` pela URL absoluta do domínio final
+(alguns apps de mensagem ignoram caminho relativo).
+
+## Teste de layout
+
+`npm run e2e -w web` sobe o build de produção duas vezes (configuração padrão e `exemplo`) e
+confere, no Chromium, nas larguras 320, 359, 360, 390, 720 (1440 com zoom de 200%), 768, 1024 e
+1440 px: ausência de rolagem horizontal, alvos de toque de 44 px (botões de 48 px), axe com WCAG 2.1
+AA (inclui contraste) e anel de foco visível. A largura de 320 px cobre o reflow a 400% de uma tela
+de 1280 px. Na primeira vez, instale o navegador com `npx playwright install chromium` em `web/`.
+As portas são 4321 e 4322; para mudar, use `E2E_PORT=<porta> npm run e2e -w web`.
 
 ## Confirmação de presença (issue #5)
 
@@ -164,7 +202,7 @@ const [responses, documents] = await Promise.all([
 - `npm run test:emulator`: repositório e limite no Firestore (inclusive envios simultâneos do mesmo
   nome), descarte com relógio simulado e regras, no emulador.
 - `npm run emulators:smoke`: build e envio real pelo Hosting até o Firestore nos emuladores.
-- `npm run test:layout -w web`: Playwright nas larguras aprovadas, com a API simulada. Com
+- `npm run e2e -w web` (ou `test:layout`): Playwright nas larguras aprovadas, com a API simulada. Com
   `QA_SCREENSHOTS_DIR=<pasta>`, salva os prints de cada estado em 320, 360 e 1440 px.
 
 ## Projeto Firebase
@@ -185,7 +223,8 @@ Nenhum segredo ou credencial fica no repositório; segredos futuros vão para o 
 ## CI
 
 `.github/workflows/ci.yml` roda em todo PR dois jobs em paralelo: um com `format:check`, `lint`,
-`typecheck`, testes e build, e outro com a auditoria de dependências. Não há deploy automático.
+`typecheck`, testes e build, e outro com a auditoria de dependências. `.github/workflows/e2e.yml` roda o teste de layout no
+Chromium. Não há deploy automático.
 
 ### Auditoria de dependências
 
