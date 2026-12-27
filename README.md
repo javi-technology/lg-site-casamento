@@ -83,8 +83,24 @@ Nenhum segredo ou credencial fica no repositório; segredos futuros vão para o 
 
 ## CI
 
-`.github/workflows/ci.yml` roda em todo PR: `format:check`, `lint`, `typecheck`, testes e build.
-Não há deploy automático.
+`.github/workflows/ci.yml` roda em todo PR: auditoria de dependências, `format:check`, `lint`,
+`typecheck`, testes e build. Não há deploy automático.
+
+### Auditoria de dependências
+
+`npm run audit:check` falha se houver vulnerabilidade moderada ou acima nas dependências de
+produção (`npm audit --omit=dev`) ou alta/crítica em qualquer dependência, incluindo as de
+desenvolvimento.
+
+Riscos aceitos (issue #4): 14 alertas moderados vêm só do `firebase-tools` (CLI dos emuladores e do
+deploy, devDependency), em `@google-cloud/pubsub`, `@opentelemetry/core`, `glob`, `minimatch`,
+`uuid`, `gaxios` e afins. Nada disso vai para o site publicado nem para o bundle das Functions, e a
+única correção é o `firebase-tools` 16 (major). Reavaliar ao migrar para o `firebase-tools` 16 ou se
+algum desses alertas subir para alta.
+
+O `tar` (alta) foi corrigido com `overrides` em `package.json`, que força o `tar` 8 dentro do
+`firebase-tools` 15 (mesma versão usada pelo `firebase-tools` 16). Remova o override ao migrar para
+o `firebase-tools` 16.
 
 ## Fluxo de trabalho
 
