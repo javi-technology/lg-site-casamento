@@ -150,15 +150,35 @@ describe('POST /api/reservas', () => {
     expect(out).toMatchObject({ statusCode: 429, body: { error: 'rate_limited' } });
   });
 
-  it('usa o primeiro IP do x-forwarded-for', async () => {
+  it('não deixa um x-forwarded-for forjado no primeiro item escapar do limite', async () => {
     deps.rateLimiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
 
-    await call({ ...reservation(), headers: { 'x-forwarded-for': '198.51.100.7, 10.0.0.1' } });
-    const other = await call({
+    await call({ ...reservation(), headers: { 'x-forwarded-for': '1.1.1.1, 198.51.100.7' } });
+    const forged = await call({
       ...reservation({ clientKey: KEY_B }),
-      headers: { 'x-forwarded-for': '198.51.100.8, 10.0.0.1' },
+      headers: { 'x-forwarded-for': '2.2.2.2, 198.51.100.7' },
     });
 
+    expect(forged).toMatchObject({ statusCode: 429, body: { error: 'rate_limited' } });
+  });
+
+  it('conta pelo fastly-client-ip, mesmo com x-forwarded-for diferente', async () => {
+    deps.rateLimiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
+
+    await call({
+      ...reservation(),
+      headers: { 'fastly-client-ip': '198.51.100.7', 'x-forwarded-for': '1.1.1.1' },
+    });
+    const forged = await call({
+      ...reservation({ clientKey: KEY_B }),
+      headers: { 'fastly-client-ip': '198.51.100.7', 'x-forwarded-for': '2.2.2.2' },
+    });
+    const other = await call({
+      ...reservation({ clientKey: KEY_B }),
+      headers: { 'fastly-client-ip': '198.51.100.8' },
+    });
+
+    expect(forged.statusCode).toBe(429);
     expect(other.statusCode).toBe(201);
   });
 });

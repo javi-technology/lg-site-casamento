@@ -18,6 +18,7 @@ import {
   type PaymentInput,
 } from '../reservations/payments';
 import { listGifts, reserveGift } from '../reservations/store';
+import { clientIp } from './client-ip';
 import type { RateLimiter } from './rate-limit';
 
 export interface DonorFieldsConfig {
@@ -100,12 +101,6 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
   if (!result.success) throw new HttpError(400, 'invalid_request');
   return result.data;
-}
-
-function clientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-  return first || req.ip || 'desconhecido';
 }
 
 /** Sem `undefined` em propriedades opcionais (exactOptionalPropertyTypes). */

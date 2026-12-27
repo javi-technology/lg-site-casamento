@@ -243,7 +243,14 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 - Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
   página Presentear (há um `TODO(#6)` em `give-gift.html`).
 - Publicar os índices de `firestore.indexes.json` (`firebase deploy --only firestore:indexes`).
-- Testar um pagamento real em sandbox com as credenciais de teste antes de abrir aos convidados.
+- Testar um pagamento real em sandbox com as credenciais de teste antes de abrir aos convidados,
+  num celular: conferir no Brick real a área de toque, o foco visível e o contraste dos rádios e
+  campos (o tema em `payment-brick.ts` não controla a área de toque).
+- Fechar a URL direta da função `api` (`https://us-central1-<projeto>.cloudfunctions.net/api`):
+  decidir o `ingress` e o App Check. O limite por IP confia no `fastly-client-ip` do Hosting, que
+  quem chama a URL direta pode forjar; o limite também é por instância, na memória.
+- Decidir com o Vinicius a regra do Pix de 31 minutos, que estende a reserva de 15 minutos. Os
+  textos da página vêm das constantes em `functions/src/reservations/model.ts` via `GET /api/config`.
 
 ## Fluxo de trabalho
 
