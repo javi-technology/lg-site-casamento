@@ -1,0 +1,46 @@
+name: Layout (Playwright)
+
+# Teste de layout em navegador real em todo PR: sem rolagem horizontal nas larguras aprovadas,
+# alvos de toque, axe (WCAG 2.1 AA, inclui contraste) e anel de foco. Sem deploy.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Layout em navegador
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Instalar o Chromium do Playwright
+        run: npx playwright install --with-deps --only-shell chromium
+        working-directory: web
+
+      - name: Teste de layout
+        run: npm run e2e -w web
+
+      - name: Guardar relatório em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-test-results
+          path: web/test-results/
+          retention-days: 7
