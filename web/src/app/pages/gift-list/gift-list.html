@@ -1,0 +1,150 @@
+<div class="page">
+  <header class="mx-auto flex max-w-[72rem] items-center justify-between gap-4">
+    <a class="text-link gap-1" routerLink="/">
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20" fill="currentColor">
+        <path
+          fill-rule="evenodd"
+          d="M12.8 4.2a1 1 0 0 1 0 1.4L8.4 10l4.4 4.4a1 1 0 0 1-1.4 1.4l-5.1-5.1a1 1 0 0 1 0-1.4l5.1-5.1a1 1 0 0 1 1.4 0Z"
+          clip-rule="evenodd"
+        />
+      </svg>
+      Voltar
+    </a>
+    <a class="btn btn-secondary hidden lg:inline-flex" routerLink="/confirmar-presenca"
+      >Confirmar presença</a
+    >
+  </header>
+
+  <main class="mx-auto mt-6 max-w-[72rem]">
+    <div class="text-center">
+      <h1 class="font-display text-h1 leading-[1.1] font-semibold">Lista de presentes</h1>
+      @if (coupleNames) {
+        <p data-testid="nomes-do-casal" class="font-display mt-3 text-h2 font-medium">
+          {{ coupleNames }}
+        </p>
+      }
+      <div aria-hidden="true" class="mx-auto my-8 h-px w-24 bg-gold"></div>
+    </div>
+
+    @switch (state()) {
+      @case ('loading') {
+        <p role="status" class="text-center text-ink-muted">Carregando a lista…</p>
+        <ul
+          data-testid="esqueleto"
+          aria-hidden="true"
+          class="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          @for (item of skeleton; track item) {
+            <li class="overflow-hidden rounded border border-surface bg-card">
+              <div class="aspect-[4/3] w-full bg-surface"></div>
+              <div class="flex flex-col gap-3 p-4">
+                <div class="h-5 w-2/3 rounded bg-surface"></div>
+                <div class="h-6 w-1/3 rounded bg-surface"></div>
+                <div class="mt-2 h-12 w-full rounded bg-surface"></div>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+      @case ('error') {
+        <div role="alert" class="mx-auto max-w-[36rem] text-center">
+          <p>Não foi possível carregar a lista. Tente de novo.</p>
+          <button type="button" class="btn btn-primary mt-4" (click)="load()">
+            Tentar de novo
+          </button>
+          @if (failures() >= 2 && whatsappUrl) {
+            <p class="mt-4">
+              Se continuar,
+              <a class="text-link" [href]="whatsappUrl">Fale com os noivos no WhatsApp</a>.
+            </p>
+          }
+        </div>
+      }
+      @case ('ready') {
+        @if (cards().length === 0) {
+          <p data-testid="vazia" class="text-center">A lista ainda não tem presentes.</p>
+        } @else {
+          <ul data-testid="lista" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            @for (card of cards(); track card.gift.id) {
+              <li
+                data-testid="presente"
+                class="flex flex-col overflow-hidden rounded border border-surface bg-card"
+              >
+                <img
+                  [src]="card.gift.imageUrl"
+                  alt=""
+                  width="400"
+                  height="300"
+                  loading="lazy"
+                  class="aspect-[4/3] h-auto w-full bg-surface object-cover"
+                  [class.grayscale-[60%]]="card.gift.status === 'sold_out'"
+                />
+                <div class="flex flex-1 flex-col gap-1 p-4">
+                  <h2 class="text-lg leading-snug font-semibold">{{ card.gift.name }}</h2>
+                  <p data-testid="preco" class="text-xl font-semibold">{{ card.price }}</p>
+                  @if (card.ownLine) {
+                    <p data-testid="minha-reserva" class="font-semibold">{{ card.ownLine }}</p>
+                  }
+                  <p data-testid="cota" class="text-ink-muted">{{ card.quota ?? '' }}</p>
+                  <div class="mt-auto pt-3">
+                    @if (card.own) {
+                      <a
+                        class="btn btn-secondary w-full!"
+                        [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
+                        [attr.aria-label]="'Ver meu pagamento: ' + card.gift.name"
+                        >Ver meu pagamento</a
+                      >
+                    } @else {
+                      @switch (card.gift.status) {
+                        @case ('sold_out') {
+                          <p
+                            data-testid="ja-presenteado"
+                            class="flex min-h-12 items-center gap-2 font-semibold"
+                          >
+                            <svg
+                              aria-hidden="true"
+                              viewBox="0 0 20 20"
+                              width="20"
+                              height="20"
+                              fill="currentColor"
+                              class="shrink-0 text-success"
+                            >
+                              <path
+                                fill-rule="evenodd"
+                                d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.7-9.3a1 1 0 0 0-1.4-1.4L9 10.6 7.7 9.3a1 1 0 0 0-1.4 1.4l2 2a1 1 0 0 0 1.4 0l4-4Z"
+                                clip-rule="evenodd"
+                              />
+                            </svg>
+                            Já presenteado
+                          </p>
+                        }
+                        @case ('available') {
+                          <a
+                            class="btn btn-primary w-full!"
+                            [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
+                            [attr.aria-label]="card.accessibleName"
+                            >Presentear</a
+                          >
+                        }
+                      }
+                    }
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      }
+    }
+
+    <nav aria-label="Próximo passo" class="mt-10 flex justify-center">
+      <a class="btn btn-primary" routerLink="/confirmar-presenca">Confirmar presença</a>
+    </nav>
+  </main>
+
+  @if (whatsappUrl) {
+    <footer class="mt-8 text-center text-ink-muted">
+      <p>Dúvidas? <a class="text-link" [href]="whatsappUrl">Fale com os noivos no WhatsApp</a>.</p>
+    </footer>
+  }
+</div>

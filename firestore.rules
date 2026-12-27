@@ -1,7 +1,8 @@
 rules_version = '2';
 
-// Fechado por padrão: nenhuma leitura ou escrita pelo cliente. Cada coleção
-// ganha a sua regra na issue que a criar.
+// Fechado por padrão: nenhuma leitura ou escrita pelo cliente, exceto a leitura do catálogo.
+// Reservas (reservations), dados de quem presenteia (donors) e estornos (refunds) só são
+// acessados pelas Cloud Functions, com o Admin SDK, que ignora estas regras.
 service cloud.firestore {
   match /databases/{database}/documents {
     // Confirmação de presença (issue #5). Só as Cloud Functions (Admin SDK, que ignora as
@@ -25,6 +26,11 @@ service cloud.firestore {
 
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    // Catálogo público da lista de presentes: só leitura.
+    match /gifts/{giftId} {
+      allow read: if true;
     }
   }
 }

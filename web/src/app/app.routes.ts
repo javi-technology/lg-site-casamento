@@ -1,6 +1,7 @@
 import type { Routes } from '@angular/router';
 import { INVITATION } from './invitation';
-import { ComingSoonPage } from './pages/coming-soon/coming-soon';
+import { GiftListPage } from './pages/gift-list/gift-list';
+import { GiveGiftPage } from './pages/give-gift/give-gift';
 import { HomePage } from './pages/home/home';
 import { RsvpPage } from './rsvp/rsvp-page';
 
@@ -15,9 +16,13 @@ export const routes: Routes = [
   },
   {
     path: 'lista-de-presentes',
-    component: ComingSoonPage,
-    data: { heading: 'Lista de presentes' },
+    component: GiftListPage,
     title: `Lista de presentes · ${SITE_TITLE}`,
+  },
+  {
+    path: 'lista-de-presentes/:giftId/presentear',
+    component: GiveGiftPage,
+    title: `Presentear · ${SITE_TITLE}`,
   },
   { path: '**', redirectTo: '' },
 ];
