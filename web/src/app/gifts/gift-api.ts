@@ -125,12 +125,7 @@ export class GiftApi {
     } catch {
       throw new ApiError(0, 'network');
     }
-    let data: unknown = null;
-    try {
-      data = await response.json();
-    } catch {
-      data = null;
-    }
+    const data: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const code = (data as { error?: unknown } | null)?.error;
       throw new ApiError(response.status, typeof code === 'string' ? code : 'unknown');

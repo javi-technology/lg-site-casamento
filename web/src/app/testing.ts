@@ -41,7 +41,12 @@ export const gift = (over: Partial<PublicGift> = {}): PublicGift => ({
 
 export const view = (over: Partial<ReservationView> = {}): ReservationView => ({
   state: 'active',
-  gift: { id: 'tacas', name: 'Par de taças', imageUrl: '/presentes-exemplo/tacas.svg', priceCents: 12000 },
+  gift: {
+    id: 'tacas',
+    name: 'Par de taças',
+    imageUrl: '/presentes-exemplo/tacas.svg',
+    priceCents: 12000,
+  },
   expiresAt: '2026-12-27T17:35:00.000Z',
   donor: { name: 'Ana', message: 'Felicidades!', email: 'ana@example.com' },
   pix: null,

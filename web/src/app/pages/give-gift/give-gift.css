@@ -1,0 +1,18 @@
+/* Campos do passo "Seus dados" (48px de altura, borda com contraste, erro em vermelho). */
+.field {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 0.25rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.25rem;
+  background-color: #ffffff;
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.field[aria-invalid='true'] {
+  border: 2px solid var(--color-error);
+}

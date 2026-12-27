@@ -54,9 +54,7 @@ describe('GiftListPage', () => {
     it('tem "Confirmar presença" depois dos cards e no cabeçalho (só em telas largas)', async () => {
       const { page } = await render();
 
-      const links = [...page.querySelectorAll('a')].filter(
-        (a) => text(a) === 'Confirmar presença',
-      );
+      const links = [...page.querySelectorAll('a')].filter((a) => text(a) === 'Confirmar presença');
       expect(links).toHaveLength(2);
       for (const link of links) expect(link.getAttribute('href')).toBe('/confirmar-presenca');
       expect(links[0]?.closest('header')?.className).toBeDefined();
@@ -64,7 +62,9 @@ describe('GiftListPage', () => {
       expect(links[0]?.className).toContain('hidden');
       const list = page.querySelector('ul[data-testid="lista"]');
       expect(
-        list && links[1] && list.compareDocumentPosition(links[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
+        list &&
+          links[1] &&
+          list.compareDocumentPosition(links[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     });
 
@@ -214,7 +214,13 @@ describe('GiftListPage', () => {
       ]);
       const { fixture, page } = await render();
       listGifts.mockResolvedValueOnce([
-        gift({ id: 'tacas', name: 'Par de taças', quantityTotal: 5, quantityAvailable: 0, status: 'sold_out' }),
+        gift({
+          id: 'tacas',
+          name: 'Par de taças',
+          quantityTotal: 5,
+          quantityAvailable: 0,
+          status: 'sold_out',
+        }),
         gift({ id: 'xicaras', name: 'Jogo de xícaras' }),
       ]);
 

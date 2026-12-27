@@ -53,7 +53,9 @@ describe('quotaText', () => {
   });
 
   it('esgotado: sem texto de cota (o card mostra "Já presenteado")', () => {
-    expect(quotaText(gift({ quantityTotal: 5, quantityAvailable: 0, status: 'sold_out' }))).toBeNull();
+    expect(
+      quotaText(gift({ quantityTotal: 5, quantityAvailable: 0, status: 'sold_out' })),
+    ).toBeNull();
   });
 });
 
