@@ -61,13 +61,6 @@ describe('.firebaserc', () => {
   });
 });
 
-describe('firebase.json', () => {
-  it('publica o Hosting no site lara-e-greg', () => {
-    const config = json('firebase.json') as { hosting: { site?: string } };
-    expect(config.hosting.site).toBe('lara-e-greg');
-  });
-});
-
 describe('scripts locais e de CI ficam presos ao projeto demo', () => {
   const packages = ['package.json', 'functions/package.json', 'web/package.json'];
 
@@ -205,6 +198,36 @@ describe('workflow de deploy', () => {
       expect(position).toBeLessThan(auth);
     }
     expect(auth).toBeLessThan(deployIndex);
+  });
+
+  it('depois de autenticar e antes de publicar, confere que todo segredo das Functions existe', () => {
+    const secrets = [...read('functions/src/index.ts').matchAll(/defineSecret\('(\w+)'\)/g)].map(
+      (m) => m[1] ?? '',
+    );
+    expect(secrets).toEqual(
+      expect.arrayContaining([
+        'RSVP_IP_HMAC_KEY',
+        'MERCADO_PAGO_ACCESS_TOKEN',
+        'MERCADO_PAGO_PUBLIC_KEY',
+        'MERCADO_PAGO_WEBHOOK_SECRET',
+      ]),
+    );
+    const auth = index((step) => step.uses?.startsWith('google-github-actions/auth@') ?? false);
+    const check = index(runs(/gcloud secrets versions describe latest/));
+    expect(check).toBeGreaterThan(auth);
+    expect(check).toBeLessThan(deployIndex);
+    const step = steps[check] as Step;
+    for (const secret of secrets) {
+      expect(String(step.env?.['SECRETS']).split(/\s+/)).toContain(secret);
+    }
+    expect(step.run).toContain('--project lg-site-casamento');
+  });
+
+  it('depois de autenticar e antes de publicar, confere o catálogo real de presentes (só leitura)', () => {
+    const auth = index((step) => step.uses?.startsWith('google-github-actions/auth@') ?? false);
+    const check = index(runs(/node functions\/scripts\/check-gift-catalog\.ts lg-site-casamento/));
+    expect(check).toBeGreaterThan(auth);
+    expect(check).toBeLessThan(deployIndex);
   });
 
   it('publica com --project lg-site-casamento explícito e sem interação', () => {

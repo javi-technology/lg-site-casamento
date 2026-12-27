@@ -9,9 +9,13 @@ interface Rewrite {
 
 const config = JSON.parse(
   readFileSync(resolve(import.meta.dirname, '../../firebase.json'), 'utf8'),
-) as { hosting: { rewrites: Rewrite[] } };
+) as { hosting: { site?: string; rewrites: Rewrite[] } };
 
 describe('firebase.json', () => {
+  it('publica o Hosting no site lara-e-greg (#12)', () => {
+    expect(config.hosting.site).toBe('lara-e-greg');
+  });
+
   it('encaminha /api/rsvp e /api/rsvp/session para a função rsvp antes do fallback da SPA', () => {
     const rewrites = config.hosting.rewrites;
     const spa = rewrites.findIndex((r) => r.source === '**');
