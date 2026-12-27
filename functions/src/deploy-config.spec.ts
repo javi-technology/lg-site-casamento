@@ -239,6 +239,29 @@ describe('workflow de deploy', () => {
     expect(firebaseCommands(run).length).toBeGreaterThan(0);
   });
 
+  it('aceita só os valores conhecidos de only e sai com erro em qualquer outro', () => {
+    const run = deployStep.run ?? '';
+    expect(run).toMatch(/case "\$ONLY" in/);
+    expect(run).toContain('tudo|hosting|firestore:rules|firestore:indexes|functions)');
+    expect(run).toMatch(/\*\)[\s\S]*exit 1[\s\S]*esac/);
+    const caseIndex = run.indexOf('case "$ONLY" in');
+    const firstDeploy = run.search(/firebase\s+deploy/);
+    expect(caseIndex).toBeLessThan(firstDeploy);
+  });
+
+  it('o README configura o WIF aceitando só o Environment production na main, com o sub imutável do repositório', () => {
+    // O repositório foi criado depois de 15/07/2026: o sub do OIDC traz os ids do dono e do
+    // repositório (GET /repos/{owner}/{repo}/actions/oidc/customization/sub).
+    const sub =
+      'repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production';
+    const readme = read('README.md');
+    expect(readme).toContain(
+      `--attribute-condition="assertion.sub == '${sub}' && assertion.ref == 'refs/heads/main'"`,
+    );
+    expect(readme).toContain(`workloadIdentityPools/github/subject/${sub}"`);
+    expect(readme).not.toContain('repo:javi-technology/lg-site-casamento:environment');
+  });
+
   it('passa o input por variável de ambiente, nunca interpolado no shell', () => {
     for (const step of steps) {
       expect(step.run ?? '').not.toContain('${{');

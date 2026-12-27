@@ -356,6 +356,13 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
 
 4. **Workload Identity Federation** (troque `PROJECT_NUMBER`):
 
+   O repositório foi criado depois de 15/07/2026, então o GitHub emite o `sub` do OIDC no formato
+   imutável, com os ids do dono e do repositório
+   (`repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production`; confira
+   em `gh api repos/javi-technology/lg-site-casamento/actions/oidc/customization/sub`). A condição
+   aceita só esse `sub` (job no Environment `production`) e `ref` igual a `refs/heads/main`; um
+   disparo de outra branch é recusado mesmo que o Environment deixe passar.
+
    ```sh
    gcloud iam workload-identity-pools create github --location=global \
      --project lg-site-casamento
@@ -363,11 +370,11 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
      --location=global --workload-identity-pool=github --project lg-site-casamento \
      --issuer-uri=https://token.actions.githubusercontent.com \
      --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
-     --attribute-condition="assertion.sub == 'repo:javi-technology/lg-site-casamento:environment:production'"
+     --attribute-condition="assertion.sub == 'repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production' && assertion.ref == 'refs/heads/main'"
    gcloud iam service-accounts add-iam-policy-binding \
      deploy-github@lg-site-casamento.iam.gserviceaccount.com --project lg-site-casamento \
      --role=roles/iam.workloadIdentityUser \
-     --member="principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/repo:javi-technology/lg-site-casamento:environment:production"
+     --member="principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production"
    ```
 
 5. **GitHub**: crie o Environment `production` (Settings → Environments), com o Vinicius como

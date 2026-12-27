@@ -102,6 +102,13 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
+          case "$ONLY" in
+            tudo|hosting|firestore:rules|firestore:indexes|functions) ;;
+            *)
+              echo "::error::Valor de only não permitido."
+              exit 1
+              ;;
+          esac
           if [ "$ONLY" = "tudo" ]; then
             npx firebase deploy --project lg-site-casamento --non-interactive
           else
