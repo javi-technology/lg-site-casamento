@@ -267,15 +267,24 @@ deploys nunca rodam juntos. As actions são fixadas por SHA.
 `scripts/check-launch-ready.mjs` falha o deploy (sem imprimir os valores) se:
 
 - `coupleNames` ou `whatsappNumber` em `web/src/app/site-config.ts` estiverem vazios, iguais ao
-  exemplo fictício ou, no WhatsApp, sem DDI 55 + DDD + número;
-- o `og:image` em `web/src/index.html` não for uma URL `https` absoluta de domínio real (relativo,
-  `example.com`, `localhost` etc. falham);
+  exemplo fictício (os nomes sem diferença de caixa nem de espaços) ou, no WhatsApp, sem DDI 55 +
+  DDD + número; comentários no arquivo são ignorados;
+- o `og:image` em `web/src/index.html` (atributos em qualquer ordem, aspas simples ou duplas) não
+  for uma URL `https` absoluta de domínio real: relativo, host sem ponto, `example.com`,
+  `localhost` ou host com `demo-` falham;
 - `/confirmar-presenca` (#5) ou `/lista-de-presentes` (#6) ainda usarem a página "Em breve".
 
 O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
 (`functions/src/launch/gift-catalog.ts`): falha se `gifts` estiver vazio, tiver presentes de
-exemplo (`example: true`, "(exemplo)" no nome ou imagem em `/presentes-exemplo/`) ou itens sem
-`name`, `imageUrl`, `priceCents` ou `quantityTotal`. As mensagens citam só o id do documento.
+exemplo (`example: true`, "(exemplo)" no nome ou imagem em `/presentes-exemplo/`) ou itens
+incompletos: `name` e `imageUrl` preenchidos, `priceCents` e `quantityTotal` inteiros positivos,
+`order` numérico (sem ele o presente some da lista), `quantityRemaining` inteiro entre 0 e
+`quantityTotal` e `quantityReserved` inteiro entre 0 e `quantityRemaining` (esgotado vale). As
+mensagens citam só o id do documento.
+
+As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive os parciais
+(`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
+placeholder, nenhum deploy passa.
 
 Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode localmente com `node scripts/check-launch-ready.mjs`.
 
@@ -392,17 +401,18 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
 --project lg-site-casamento`); o PITR tem custo de armazenamento e guarda 7 dias, o que deve ser
    considerado junto do descarte de dados pessoais (LGPD).
 
-7. **App Check** da função `rsvp`: criar uma chave reCAPTCHA Enterprise (tipo Web) para os domínios
+7. **App Check** das funções `rsvp` e `api` (as duas confiam no `fastly-client-ip` do Hosting para o
+   limite por IP, e a URL direta de cada uma aceita esse cabeçalho forjado): criar uma chave reCAPTCHA Enterprise (tipo Web) para os domínios
    do site (`lara-e-greg.web.app`, `lara-e-greg.firebaseapp.com` e o domínio final), registrar o app
    web no Firebase e ligar o App Check com o provedor reCAPTCHA Enterprise. Depois disso, em código
-   (issue própria): o site passa a enviar o token no cabeçalho `X-Firebase-AppCheck`, e a função
-   confere com `getAppCheck().verifyToken()` (o `onRequest` não tem `enforceAppCheck`, que é só do
+   (issue própria): o site passa a enviar o token no cabeçalho `X-Firebase-AppCheck`, e as duas
+   funções conferem com `getAppCheck().verifyToken()` (o `onRequest` não tem `enforceAppCheck`, que é só do
    `onCall`).
 
    **Ingress:** restringir a `internal-and-cloud-load-balancing` não é viável com rewrites do
    Hosting: o Hosting não é um balanceador do projeto, então o rewrite deixaria de chegar à função.
    Só daria com um balanceador externo próprio na frente, o que troca o Hosting como borda. O
-   ingress fica `all`; a proteção da URL direta é o App Check.
+   ingress fica `all`; a proteção da URL direta de `rsvp` e `api` é o App Check.
 
 8. **Placeholders**: nomes do casal e WhatsApp em `site-config.ts`, `og:image` absoluto do domínio
    final em `index.html` e o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
