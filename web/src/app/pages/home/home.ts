@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { INVITATION } from '../../invitation';
 import { buildWhatsAppUrl } from '../../links';
-import { SITE_CONFIG } from '../../site-config';
+import { SITE_CONFIG } from '../../site-config.model';
 
 @Component({
   selector: 'app-home',

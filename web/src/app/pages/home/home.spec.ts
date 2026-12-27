@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { SITE_CONFIG, type SiteConfig, siteConfig } from '../../site-config';
+import { siteConfig } from '../../site-config';
+import { SITE_CONFIG, type SiteConfig } from '../../site-config.model';
 import { HomePage } from './home';
 
 describe('HomePage', () => {
