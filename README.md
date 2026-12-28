@@ -256,7 +256,9 @@ explícito, os testes no emulador usam o mesmo ID, e nenhum script do npm faz de
 O deploy só acontece pelo workflow **Deploy** (`.github/workflows/deploy.yml`), disparado à mão em
 Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O job:
 
-1. instala as dependências e roda a trava anti-placeholder (`node scripts/check-launch-ready.mjs`);
+1. instala as dependências e roda a trava anti-placeholder (`node scripts/check-launch-ready.mjs`) e
+   a trava dos parâmetros das Functions (`node scripts/check-functions-params.mjs`; ver "Parâmetros
+   das Functions");
 2. roda formatação, lint, tipos, testes e build;
 3. autentica no Google Cloud por Workload Identity Federation;
 4. confere, só lendo, que cada segredo das Functions tem versão ativa no Secret Manager
@@ -275,6 +277,41 @@ cada minuto) são criados pelo próprio `firebase deploy`, que também vincula o
 
 Ele usa o Environment `production` (dá para exigir aprovação) e um grupo de concorrência, então dois
 deploys nunca rodam juntos. As actions são fixadas por SHA.
+
+### Parâmetros das Functions
+
+O `firebase deploy --non-interactive` falha ("In non-interactive mode but have no value for the
+following environment variables") se um parâmetro de `defineString`, `defineBoolean`, `defineInt`,
+`defineFloat` ou `defineList` não tiver valor em `functions/.env.lg-site-casamento`, mesmo com
+`default` no código. Por isso esse arquivo é versionado (exceção explícita no `.gitignore`; todo
+outro `.env` continua ignorado) e guarda só parâmetros não secretos:
+
+```
+MERCADO_PAGO_WEBHOOK_URL=https://lara-e-greg.web.app/api/webhooks/mercado-pago
+DONOR_NAME_ENABLED=false
+DONOR_MESSAGE_ENABLED=false
+```
+
+`scripts/check-functions-params.mjs` lê os parâmetros declarados em `functions/src` (fora dos
+testes) e falha, sem imprimir valores, se algum não tiver valor válido no arquivo (booleano só
+`true` ou `false`; URL só `https` absoluta com host de domínio, sem IP, espaço, credenciais, query,
+hash ou caracteres estranhos no caminho), se uma chave aparecer duas vezes (o Firebase CLI usa a
+primeira), se o arquivo tiver chave não declarada, nome de segredo (os de `defineSecret` e
+`defineJsonSecret` ou nomes com `SECRET`, `TOKEN`, `KEY`, `PASSWORD`...) ou valor com cara de token. Ela roda no workflow Deploy logo depois do `npm ci`, antes de autenticar, e também pelo
+`npm test` (`functions/src/functions-params.spec.ts`), então o CI de PR já barra o erro.
+
+Nos emuladores (projeto `demo-lg-site-casamento`), esse arquivo não é lido: valem os `default` do
+código, e o teste exige `default` em todo parâmetro não secreto para os emuladores nunca pedirem
+valor.
+
+### Ao adicionar um parâmetro das Functions
+
+1. Declare com `default` (os emuladores usam esse valor).
+2. Se for segredo, use `defineSecret` e o Secret Manager, nunca o `.env` (ver "Configuração do
+   Mercado Pago" e a conferência de segredos do workflow).
+3. Se não for segredo, acrescente `NOME=valor` em `functions/.env.lg-site-casamento` no mesmo PR;
+   sem isso, `npm test` e a trava do deploy falham.
+4. Atualize a tabela de parâmetros em "Configuração do Mercado Pago" ou a seção da funcionalidade.
 
 ### Trava anti-placeholder
 
@@ -393,11 +430,9 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    done
    ```
 
-   Os parâmetros `MERCADO_PAGO_WEBHOOK_URL`, `DONOR_NAME_ENABLED` e `DONOR_MESSAGE_ENABLED` usam o
-   padrão no deploy sem interação. Para definir a URL do webhook, versione
-   `functions/.env.lg-site-casamento` com
-   `MERCADO_PAGO_WEBHOOK_URL=https://lara-e-greg.web.app/api/webhooks/mercado-pago` (não é segredo)
-   num PR próprio.
+   Os parâmetros não secretos `MERCADO_PAGO_WEBHOOK_URL`, `DONOR_NAME_ENABLED` e
+   `DONOR_MESSAGE_ENABLED` vêm de `functions/.env.lg-site-casamento`, versionado (ver "Parâmetros
+   das Functions").
 
 4. **Workload Identity Federation** (troque `PROJECT_NUMBER`):
 
@@ -612,13 +647,14 @@ firebase functions:secrets:set MERCADO_PAGO_WEBHOOK_SECRET
 ```
 
 A public key chega ao site por `GET /api/config`, então o web não precisa de rebuild para trocá-la.
-Parâmetros (em `functions/.env.<projeto>` ou no prompt do deploy):
+Parâmetros (o padrão vale nos emuladores; no projeto real, o valor vem de
+`functions/.env.lg-site-casamento`, ver "Parâmetros das Functions"):
 
-| Parâmetro                  | Padrão | Uso                                  |
-| -------------------------- | ------ | ------------------------------------ |
-| `MERCADO_PAGO_WEBHOOK_URL` | vazio  | `notification_url` de cada pagamento |
-| `DONOR_NAME_ENABLED`       | `true` | pede "Seu nome"                      |
-| `DONOR_MESSAGE_ENABLED`    | `true` | pede "Mensagem para os noivos"       |
+| Parâmetro                  | Padrão | `lg-site-casamento`                                     | Uso                                  |
+| -------------------------- | ------ | ------------------------------------------------------- | ------------------------------------ |
+| `MERCADO_PAGO_WEBHOOK_URL` | vazio  | `https://lara-e-greg.web.app/api/webhooks/mercado-pago` | `notification_url` de cada pagamento |
+| `DONOR_NAME_ENABLED`       | `true` | `false`                                                 | pede "Seu nome"                      |
+| `DONOR_MESSAGE_ENABLED`    | `true` | `false`                                                 | pede "Mensagem para os noivos"       |
 
 No painel do Mercado Pago (Suas integrações → Webhooks), aponte o evento **Pagamentos** para a URL
 pública do webhook, na função `api` pelo Hosting (#18):
@@ -659,8 +695,10 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 ### Antes do primeiro deploy
 
 - Criar as credenciais do Mercado Pago (conta dos noivos) e gravar os três segredos acima.
-- Configurar o webhook no painel e `MERCADO_PAGO_WEBHOOK_URL` com
-  `https://lara-e-greg.web.app/api/webhooks/mercado-pago`.
+- Configurar o webhook no painel com `https://lara-e-greg.web.app/api/webhooks/mercado-pago` (a
+  mesma URL de `MERCADO_PAGO_WEBHOOK_URL` em `functions/.env.lg-site-casamento`).
+- Conferir `functions/.env.lg-site-casamento`: todo parâmetro não secreto das Functions com valor,
+  nenhum segredo (`node scripts/check-functions-params.mjs`).
 - Cadastrar o catálogo real em `gifts` (fotos em `web/public` ou URLs).
 - Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
   página Presentear (há um `TODO(#6)` em `give-gift.html`).
