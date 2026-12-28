@@ -1,6 +1,7 @@
 import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { FakeMercadoPago, recordingLogger } from '../testing/fake-mercadopago';
 import { fakeRequest, fakeResponse, type FakeRequestInit } from '../testing/http';
+import { giftsAvailable } from '../site/gifts-flag';
 import { createRateLimiter } from './rate-limit';
 import { createApiHandler, type ApiDeps } from './api';
 
@@ -47,8 +48,10 @@ beforeEach(async () => {
     now: () => NOW,
     rateLimiter: createRateLimiter({ limit: 100, windowMs: 60_000 }),
     donorFields: { name: true, message: true },
+    giftsEnabled: () => giftsAvailable(db),
   };
   await seedGift(db, 'tacas', { quantityTotal: 2 });
+  await db.doc('config/site').set({ giftsEnabled: true });
 });
 afterAll(close);
 
@@ -352,5 +355,121 @@ describe('rotas e erros', () => {
     for (const secret of ['ana@example.com', '12345678909', 'Felicidades', KEY]) {
       expect(logs).not.toContain(secret);
     }
+  });
+});
+
+describe('flag da lista de presentes (issue #20)', () => {
+  const giftRoutes: FakeRequestInit[] = [
+    { path: '/api/presentes' },
+    { path: '/api/config' },
+    reservation(),
+    { method: 'POST', path: '/api/reservas/status', body: { clientKey: KEY } },
+    { method: 'POST', path: '/api/reservas/cancelar', body: { clientKey: KEY } },
+    { method: 'POST', path: '/api/pagamentos', body: { clientKey: KEY, method: 'pix' } },
+  ];
+
+  describe('desligada', () => {
+    beforeEach(async () => {
+      await db.doc('config/site').delete();
+    });
+
+    it.each(giftRoutes.map((init) => [`${init.method ?? 'GET'} ${init.path}`, init] as const))(
+      'recusa %s com o mesmo 404 genérico de rota desconhecida',
+      async (_rota, init) => {
+        const out = await call(init);
+        const unknown = await call({ path: '/api/nada' });
+
+        expect(out.statusCode).toBe(404);
+        expect(out.body).toEqual({ error: 'not_found' });
+        expect(out.body).toEqual(unknown.body);
+        expect(out.headers['cache-control']).toBe('no-store');
+      },
+    );
+
+    it('não cria reserva nem pagamento', async () => {
+      await call(reservation());
+      await call({ method: 'POST', path: '/api/pagamentos', body: { clientKey: KEY, method: 'pix' } });
+
+      expect((await db.collection('reservations').get()).empty).toBe(true);
+      expect((await db.doc('gifts/tacas').get()).get('quantityReserved')).toBe(0);
+      expect(mp.createCalls).toHaveLength(0);
+    });
+
+    it('não lê a public key do Mercado Pago', async () => {
+      deps.publicKey = () => {
+        throw new Error('não deveria ler o segredo');
+      };
+
+      expect((await call({ path: '/api/config' })).statusCode).toBe(404);
+    });
+
+    it('recusa antes do limite por IP, sem gastar a cota', async () => {
+      deps.rateLimiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
+      await call(reservation());
+      await db.doc('config/site').set({ giftsEnabled: true });
+
+      expect((await call(reservation())).statusCode).toBe(201);
+    });
+
+    it('com giftsEnabled diferente de true continua desligada', async () => {
+      await db.doc('config/site').set({ giftsEnabled: 'true' });
+
+      expect((await call({ path: '/api/presentes' })).statusCode).toBe(404);
+    });
+  });
+
+  describe('ligada', () => {
+    it('lista, reserva e paga normalmente', async () => {
+      expect((await call({ path: '/api/presentes' })).statusCode).toBe(200);
+      expect((await call({ path: '/api/config' })).statusCode).toBe(200);
+      expect((await call(reservation())).statusCode).toBe(201);
+      const paid = await call({ method: 'POST', path: '/api/pagamentos', body: { clientKey: KEY, method: 'pix' } });
+      expect(paid.statusCode).toBe(200);
+    });
+
+    it('com o catálogo gifts vazio conta como desligada (salvaguarda)', async () => {
+      await db.doc('gifts/tacas').delete();
+
+      const out = await call({ path: '/api/presentes' });
+
+      expect(out).toMatchObject({ statusCode: 404, body: { error: 'not_found' } });
+    });
+  });
+
+  describe('GET /api/site', () => {
+    it('informa a flag ligada, com cache curto na CDN', async () => {
+      const out = await call({ path: '/api/site' });
+
+      expect(out.statusCode).toBe(200);
+      expect(out.body).toEqual({ giftsEnabled: true });
+      expect(out.headers['cache-control']).toBe('public, max-age=0, s-maxage=60');
+    });
+
+    it('informa a flag desligada sem o documento config/site', async () => {
+      await db.doc('config/site').delete();
+
+      expect((await call({ path: '/api/site' })).body).toEqual({ giftsEnabled: false });
+    });
+
+    it('informa desligada com a flag ligada e o catálogo vazio', async () => {
+      await db.doc('gifts/tacas').delete();
+
+      expect((await call({ path: '/api/site' })).body).toEqual({ giftsEnabled: false });
+    });
+
+    it('não lê segredo nenhum', async () => {
+      deps.publicKey = () => {
+        throw new Error('não deveria ler o segredo');
+      };
+      deps.mercadoPago = () => {
+        throw new Error('não deveria montar o cliente');
+      };
+
+      expect((await call({ path: '/api/site' })).statusCode).toBe(200);
+    });
+
+    it('só aceita GET', async () => {
+      expect((await call({ method: 'POST', path: '/api/site' })).statusCode).toBe(405);
+    });
   });
 });

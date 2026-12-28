@@ -97,6 +97,7 @@ beforeEach(() => {
     now: () => NOW,
     rateLimiter: createRateLimiter({ limit: 100, windowMs: 60_000 }),
     donorFields: { name: true, message: true },
+    giftsEnabled: () => Promise.resolve(true),
   };
   webhookDeps = {
     db: unusedFirestore(),
@@ -237,6 +238,30 @@ describe('lista de presentes (site)', () => {
 
     expect(out.statusCode).toBe(429);
     expect(out.body).toEqual({ error: 'rate_limited' });
+  });
+
+  it('com a flag desligada (#20) recusa com 404 genérico, sem ler a public key', async () => {
+    giftsDeps.giftsEnabled = () => Promise.resolve(false);
+    giftsDeps.publicKey = () => {
+      throw new Error('não deveria ler o segredo');
+    };
+
+    const out = await call({ path: '/api/config' });
+
+    expect(out.statusCode).toBe(404);
+    expect(out.body).toEqual({ error: 'not_found' });
+  });
+
+  it('GET /api/site informa a flag sem montar o cliente do Mercado Pago', async () => {
+    giftsDeps.giftsEnabled = () => Promise.resolve(false);
+    giftsDeps.mercadoPago = () => {
+      throw new Error('não deveria montar o cliente');
+    };
+
+    const out = await call({ path: '/api/site' });
+
+    expect(out.statusCode).toBe(200);
+    expect(out.body).toEqual({ giftsEnabled: false });
   });
 
   it('rota desconhecida responde 404', async () => {

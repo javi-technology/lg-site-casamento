@@ -16,6 +16,7 @@ import type { SafeLog } from './rsvp/http';
 import { resolveIpHashKey } from './rsvp/ip-key';
 import { purgeRsvpData } from './rsvp/purge';
 import { PURGE_SCHEDULE } from './rsvp/schedule';
+import { giftsAvailable } from './site/gifts-flag';
 
 setGlobalOptions({ region: 'us-central1' });
 
@@ -99,6 +100,7 @@ export const api = onRequest(
       now: () => new Date(),
       rateLimiter,
       donorFields: { name: donorNameEnabled.value(), message: donorMessageEnabled.value() },
+      giftsEnabled: () => giftsAvailable(db()),
     }),
     webhook: () => ({
       db: db(),
