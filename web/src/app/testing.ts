@@ -1,4 +1,6 @@
+import { signal, type Provider } from '@angular/core';
 import type { PublicGift, ReservationView } from './gifts/gift-api';
+import { SiteFlags } from './site-flags';
 import type { SiteConfig } from './site-config.model';
 
 /** Texto visível normalizado (espaços e espaço inseparável viram um espaço). */
@@ -53,3 +55,12 @@ export const view = (over: Partial<ReservationView> = {}): ReservationView => ({
   lastResult: null,
   ...over,
 });
+
+/** Flag da lista de presentes (#20) já resolvida, sem chamar /api/site. */
+export function provideGiftsFlag(enabled: boolean): Provider {
+  const flags: Pick<SiteFlags, 'giftsEnabled' | 'load'> = {
+    giftsEnabled: signal(enabled).asReadonly(),
+    load: () => Promise.resolve(enabled),
+  };
+  return { provide: SiteFlags, useValue: flags };
+}

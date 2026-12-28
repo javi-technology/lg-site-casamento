@@ -31,9 +31,11 @@
         class="btn btn-secondary"
         >Como chegar</a
       >
-      <a routerLink="/lista-de-presentes" data-variant="secondary" class="btn btn-secondary"
-        >Lista de presentes</a
-      >
+      @if (giftsEnabled()) {
+        <a routerLink="/lista-de-presentes" data-variant="secondary" class="btn btn-secondary"
+          >Lista de presentes</a
+        >
+      }
     </nav>
   </main>
 

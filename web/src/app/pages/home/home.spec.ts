@@ -2,15 +2,20 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { siteConfig } from '../../site-config';
 import { SITE_CONFIG, type SiteConfig } from '../../site-config.model';
+import { provideGiftsFlag } from '../../testing';
 import { HomePage } from './home';
 
 describe('HomePage', () => {
-  async function render(config: Partial<SiteConfig> = {}): Promise<HTMLElement> {
+  async function render(
+    config: Partial<SiteConfig> = {},
+    giftsEnabled = true,
+  ): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       imports: [HomePage],
       providers: [
         provideRouter([]),
         { provide: SITE_CONFIG, useValue: { ...siteConfig, ...config } },
+        provideGiftsFlag(giftsEnabled),
       ],
     });
     const fixture = TestBed.createComponent(HomePage);
@@ -159,6 +164,49 @@ describe('HomePage', () => {
       expect(linkByText(page, 'Como chegar').getAttribute('href')).toBe(
         'https://maps.example.com/andar43',
       );
+    });
+  });
+
+  describe('lista de presentes atrás da flag (#20)', () => {
+    const actions = (page: HTMLElement) =>
+      page.querySelector<HTMLElement>('nav[aria-label="Ações do convite"]');
+
+    it('desligada: sem o botão, com "Confirmar presença" e "Como chegar" na mesma pilha', async () => {
+      const page = await render({}, false);
+
+      const nav = actions(page);
+      const items = Array.from(nav?.children ?? []);
+      expect(items.map((el) => text(el))).toEqual(['Confirmar presença', 'Como chegar']);
+      expect(items.map((el) => (el as HTMLElement).dataset['variant'])).toEqual([
+        'primary',
+        'secondary',
+      ]);
+      // A pilha usa gap no pai, sem margem nos botões: tirar um não deixa espaço sobrando.
+      expect(nav?.classList.contains('gap-3')).toBe(true);
+      expect(items.some((el) => /\bm[tby]?-/.test(el.className))).toBe(false);
+    });
+
+    it('desligada: nada de presentes no DOM, nem escondido, nem em aria-label', async () => {
+      const page = await render({}, false);
+
+      expect(page.querySelector('a[href*="presentes"]')).toBeNull();
+      expect(page.textContent).not.toMatch(/presente/i);
+      const labels = Array.from(page.querySelectorAll('[aria-label], [title]')).map(
+        (el) => `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''}`,
+      );
+      expect(labels.join(' ')).not.toMatch(/presente/i);
+      expect(page.querySelector('[hidden], .hidden')).toBeNull();
+    });
+
+    it('ligada: "Lista de presentes" volta como terceiro botão, secundário', async () => {
+      const page = await render({}, true);
+
+      const items = Array.from(actions(page)?.children ?? []);
+      expect(items.map((el) => text(el))).toEqual([
+        'Confirmar presença',
+        'Como chegar',
+        'Lista de presentes',
+      ]);
     });
   });
 
