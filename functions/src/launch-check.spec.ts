@@ -495,4 +495,10 @@ export const routes: Routes = [
     expect(ok.output).not.toContain('Maria');
     expect(ok.output).not.toContain('98765');
   });
+
+  it('aceita o og:image do repositório (domínio final lara-e-greg.web.app, issue #14)', () => {
+    const repo = resolve(import.meta.dirname, '../..');
+    const result = spawnSync(process.execPath, [SCRIPT, repo], { encoding: 'utf8' });
+    expect(result.stdout + result.stderr).not.toContain('og:image');
+  });
 });
