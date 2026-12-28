@@ -185,6 +185,68 @@ describe('trava dos parâmetros das Functions (scripts/check-functions-params.mj
   });
 });
 
+describe('trava dos params: revisão do Prumo, rodada 1', () => {
+  it('falha com URL duplicada, a primeira com cara de token, sem imprimir valores', () => {
+    const token = 'APP_USR-1234567890123456-010101-abcdef';
+    const env = `MERCADO_PAGO_WEBHOOK_URL=${token}\n${VALID_ENV}`;
+    const result = check(fixture({ [ENV_FILE]: env }));
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('MERCADO_PAGO_WEBHOOK_URL duplicad');
+    expect(result.output).not.toContain(token);
+    expect(result.output).not.toContain(WEBHOOK_URL);
+  });
+
+  it('falha com DONOR_NAME_ENABLED duplicado (true e depois false), sem imprimir valores', () => {
+    const env = `DONOR_NAME_ENABLED=true\n${VALID_ENV}`;
+    const result = check(fixture({ [ENV_FILE]: env }));
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('DONOR_NAME_ENABLED duplicad');
+    expect(result.output).not.toMatch(/=(true|false)/);
+  });
+
+  it.each([
+    ['lixo no caminho', 'https://lara-e-greg.web.app/api/<script>'],
+    ['lixo no caminho com aspas', 'https://lara-e-greg.web.app/api/"x"'],
+    ['espaço no caminho', 'https://lara-e-greg.web.app/api/web hooks/mercado-pago'],
+    ['espaço no host', 'https://lara-e-greg .web.app/api'],
+    ['ponto duplo no host', 'https://a..b.com/api'],
+    ['ponto no início do host', 'https://.lara-e-greg.web.app/api'],
+    ['ponto no fim do host', 'https://lara-e-greg.web.app./api'],
+    ['host sem ponto', 'https://localhost/api'],
+    ['IPv4', 'https://192.168.0.1/api'],
+    ['IPv6', 'https://[::1]/api'],
+    ['http', 'http://lara-e-greg.web.app/api/webhooks/mercado-pago'],
+    ['credenciais', 'https://user:senha@lara-e-greg.web.app/api'],
+    ['só usuário', 'https://user@lara-e-greg.web.app/api'],
+    ['query', 'https://lara-e-greg.web.app/api?x=1'],
+    ['hash', 'https://lara-e-greg.web.app/api#x'],
+    ['não é URL', 'lara-e-greg.web.app/api'],
+  ])('falha com URL inválida (%s), sem imprimir o valor', (_, value) => {
+    const env = VALID_ENV.replace(WEBHOOK_URL, value);
+    const result = check(fixture({ [ENV_FILE]: env }));
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('MERCADO_PAGO_WEBHOOK_URL');
+    expect(result.output).not.toContain(value);
+  });
+
+  it('aceita a URL real do webhook', () => {
+    const result = check(fixture({}));
+    expect(result.output).toBe('');
+    expect(result.status).toBe(0);
+  });
+
+  it('trata defineJsonSecret como segredo', () => {
+    const root = fixture({
+      'functions/src/index.ts': `${INDEX}const cfg = defineJsonSecret('MP_CONFIG');\n`,
+      [ENV_FILE]: `${VALID_ENV}MP_CONFIG={"a":1}\n`,
+    });
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('MP_CONFIG é segredo');
+    expect(result.output).not.toContain('{"a":1}');
+  });
+});
+
 describe('functions/.env.lg-site-casamento', () => {
   it('versiona exatamente os três valores definidos na issue #22', () => {
     const lines = readFileSync(resolve(ROOT, ENV_FILE), 'utf8')
