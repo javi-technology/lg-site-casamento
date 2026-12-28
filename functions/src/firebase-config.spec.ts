@@ -12,30 +12,28 @@ const config = JSON.parse(
 ) as { hosting: { site?: string; rewrites: Rewrite[] } };
 
 describe('firebase.json', () => {
+  const rewrites = config.hosting.rewrites;
+
   it('publica o Hosting no site lara-e-greg (#12)', () => {
     expect(config.hosting.site).toBe('lara-e-greg');
   });
 
-  it('encaminha /api/rsvp e /api/rsvp/session para a função rsvp antes do fallback da SPA', () => {
-    const rewrites = config.hosting.rewrites;
-    const spa = rewrites.findIndex((r) => r.source === '**');
-
-    for (const source of ['/api/rsvp', '/api/rsvp/session']) {
-      const index = rewrites.findIndex((r) => r.source === source);
-      expect(rewrites[index]?.function).toBe('rsvp');
-      expect(index).toBeLessThan(spa);
-    }
-  });
-
-  it('as rotas do RSVP vêm antes de /api/**, que vai para a função api (#6)', () => {
-    const rewrites = config.hosting.rewrites;
+  it('encaminha /api/** para a função api antes do fallback da SPA', () => {
     const api = rewrites.findIndex((r) => r.source === '/api/**');
     const spa = rewrites.findIndex((r) => r.source === '**');
 
     expect(rewrites[api]?.function).toEqual({ functionId: 'api', region: 'us-central1' });
+    expect(api).toBeGreaterThanOrEqual(0);
     expect(api).toBeLessThan(spa);
-    for (const source of ['/api/rsvp', '/api/rsvp/session']) {
-      expect(rewrites.findIndex((r) => r.source === source)).toBeLessThan(api);
-    }
+  });
+
+  it('todo rewrite para função vai para a api: health, rsvp e webhook não são funções próprias (#18)', () => {
+    const functions = rewrites.filter((r) => r.function !== undefined);
+
+    expect(functions.map((r) => r.source)).toEqual(['/api/**']);
+  });
+
+  it('a SPA fica por último', () => {
+    expect(rewrites.at(-1)).toEqual({ source: '**', destination: '/index.html' });
   });
 });

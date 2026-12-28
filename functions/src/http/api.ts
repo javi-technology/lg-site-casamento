@@ -19,6 +19,7 @@ import {
 } from '../reservations/payments';
 import { listGifts, reserveGift } from '../reservations/store';
 import { clientIp } from './client-ip';
+import { routePath } from './path';
 import type { RateLimiter } from './rate-limit';
 
 export interface DonorFieldsConfig {
@@ -199,7 +200,7 @@ function paymentDeps(deps: ApiDeps): PaymentDeps {
 export function createApiHandler(deps: ApiDeps) {
   return async (req: Request, res: Response): Promise<void> => {
     res.set('Cache-Control', 'no-store');
-    const path = (req.path.replace(/^\/api(?=\/)/, '') || '/').replace(/\/+$/, '') || '/';
+    const path = routePath(req.path);
     const route = routes[path];
     try {
       if (!route) throw new HttpError(404, 'not_found');

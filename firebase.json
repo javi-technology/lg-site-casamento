@@ -5,14 +5,6 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [
       {
-        "source": "/api/rsvp",
-        "function": "rsvp"
-      },
-      {
-        "source": "/api/rsvp/session",
-        "function": "rsvp"
-      },
-      {
         "source": "/api/**",
         "function": {
           "functionId": "api",

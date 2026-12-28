@@ -3,8 +3,20 @@
 Site de casamento: lista de presentes, orientações aos convidados e confirmação de presença.
 
 Hoje o site tem a página inicial do convite (issue #3), a confirmação de presença com proteção de
-dados (issue #5, abaixo), a lista de presentes com pagamento pelo Mercado Pago (issue #6, abaixo) e a
-função `health`.
+dados (issue #5, abaixo) e a lista de presentes com pagamento pelo Mercado Pago (issue #6, abaixo).
+
+Todas as rotas HTTP ficam numa única Cloud Function, `api` (issue #18), atrás do rewrite `/api/**`
+do Hosting:
+
+| Rota                                                                 | Quem chama   | Proteção                                                       |
+| -------------------------------------------------------------------- | ------------ | -------------------------------------------------------------- |
+| `GET /api/health`                                                    | qualquer um  | pública, não lê segredo nem Firestore                          |
+| `POST /api/rsvp`, `/api/rsvp/session`                                | o site       | limite por IP no Firestore (HMAC do IP com `RSVP_IP_HMAC_KEY`) |
+| `/api/presentes`, `/api/config`, `/api/reservas*`, `/api/pagamentos` | o site       | limite por IP na memória da instância                          |
+| `POST /api/webhooks/mercado-pago`                                    | Mercado Pago | assinatura `x-signature` com `MERCADO_PAGO_WEBHOOK_SECRET`     |
+
+Além da `api`, só as funções agendadas `purgeRsvp` e `expireGiftReservations`. A `api` declara os
+quatro segredos, mas cada rota só lê os seus (`functions/src/http/app.ts`).
 
 ## Stack
 
@@ -31,7 +43,7 @@ função `health`.
 │   ├── e2e/                # teste de layout em navegador (Playwright)
 │   └── .postcssrc.json     # Tailwind CSS 4 via @tailwindcss/postcss
 ├── functions/              # Cloud Functions (workspace npm "functions")
-│   └── src/                # index.ts publica as funções; health.ts e testes *.spec.ts
+│   └── src/                # index.ts publica as funções; http/app.ts roteia a api; testes *.spec.ts
 ├── firebase.json           # Hosting, Functions, Firestore e portas dos emuladores
 ├── .firebaserc             # projeto Firebase real (lg-site-casamento), ver abaixo
 ├── firestore.rules         # nega toda leitura e escrita do cliente
@@ -66,12 +78,12 @@ função `health`.
 `npm run emulators` faz o build dos dois workspaces e sobe os emuladores de Functions, Firestore e
 Hosting no projeto `demo-lg-site-casamento`:
 
-| Serviço   | Endereço                                                        |
-| --------- | --------------------------------------------------------------- |
-| UI        | http://127.0.0.1:4010                                           |
-| Hosting   | http://127.0.0.1:5012                                           |
-| Functions | http://127.0.0.1:5011/demo-lg-site-casamento/us-central1/health |
-| Firestore | 127.0.0.1:8081                                                  |
+| Serviço   | Endereço                                                            |
+| --------- | ------------------------------------------------------------------- |
+| UI        | http://127.0.0.1:4010                                               |
+| Hosting   | http://127.0.0.1:5012                                               |
+| Functions | http://127.0.0.1:5011/demo-lg-site-casamento/us-central1/api/health |
+| Firestore | 127.0.0.1:8081                                                      |
 
 As portas fogem das padrão para não colidir com outros projetos Firebase rodando na mesma
 máquina; mude em `firebase.json` se precisar.
@@ -113,8 +125,8 @@ As portas são 4321 e 4322; para mudar, use `E2E_PORT=<porta> npm run e2e -w web
 
 ## Confirmação de presença (issue #5)
 
-Tela em `/confirmar-presenca` (`web/src/app/rsvp/`) e API na função `rsvp`
-(`functions/src/rsvp/`), publicada pelo Hosting em `POST /api/rsvp` (grava) e
+Tela em `/confirmar-presenca` (`web/src/app/rsvp/`) e API nas rotas de RSVP da função `api`
+(`functions/src/rsvp/`), publicadas pelo Hosting em `POST /api/rsvp` (grava) e
 `POST /api/rsvp/session` (lê a resposta da própria sessão). Prazo: 13/01/2027 às 23h59 em São
 Paulo; depois disso o servidor responde 410 e a tela mostra o prazo encerrado.
 
@@ -256,10 +268,10 @@ Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O j
    `functions`).
 
 O deploy completo publica o Hosting (`lara-e-greg`), as regras e os índices do Firestore e as
-Functions `health`, `rsvp`, `purgeRsvp`, `api`, `mercadoPagoWebhook` e `expireGiftReservations`. Os
+Functions `api` (todas as rotas HTTP, #18), `purgeRsvp` e `expireGiftReservations`. Os
 jobs do Cloud Scheduler de `purgeRsvp` (diário, 00h05 de São Paulo) e `expireGiftReservations` (a
 cada minuto) são criados pelo próprio `firebase deploy`, que também vincula os segredos de
-`defineSecret` às funções que os usam.
+`defineSecret` à `api`, a única função que os usa.
 
 Ele usa o Environment `production` (dá para exigir aprovação) e um grupo de concorrência, então dois
 deploys nunca rodam juntos. As actions são fixadas por SHA.
@@ -378,8 +390,9 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
 
    Os parâmetros `MERCADO_PAGO_WEBHOOK_URL`, `DONOR_NAME_ENABLED` e `DONOR_MESSAGE_ENABLED` usam o
    padrão no deploy sem interação. Para definir a URL do webhook, versione
-   `functions/.env.lg-site-casamento` com `MERCADO_PAGO_WEBHOOK_URL=<URL da função mercadoPagoWebhook>`
-   (não é segredo) num PR próprio.
+   `functions/.env.lg-site-casamento` com
+   `MERCADO_PAGO_WEBHOOK_URL=https://lara-e-greg.web.app/api/webhooks/mercado-pago` (não é segredo)
+   num PR próprio.
 
 4. **Workload Identity Federation** (troque `PROJECT_NUMBER`):
 
@@ -419,18 +432,19 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
 --project lg-site-casamento`); o PITR tem custo de armazenamento e guarda 7 dias, o que deve ser
    considerado junto do descarte de dados pessoais (LGPD).
 
-7. **App Check** das funções `rsvp` e `api` (as duas confiam no `fastly-client-ip` do Hosting para o
-   limite por IP, e a URL direta de cada uma aceita esse cabeçalho forjado): criar uma chave reCAPTCHA Enterprise (tipo Web) para os domínios
+7. **App Check** das rotas do site na função `api` (RSVP e presentes confiam no `fastly-client-ip`
+   do Hosting para o limite por IP, e a URL direta da `api` aceita esse cabeçalho forjado): criar uma chave reCAPTCHA Enterprise (tipo Web) para os domínios
    do site (`lara-e-greg.web.app`, `lara-e-greg.firebaseapp.com` e o domínio final), registrar o app
    web no Firebase e ligar o App Check com o provedor reCAPTCHA Enterprise. Depois disso, em código
-   (issue própria): o site passa a enviar o token no cabeçalho `X-Firebase-AppCheck`, e as duas
-   funções conferem com `getAppCheck().verifyToken()` (o `onRequest` não tem `enforceAppCheck`, que é só do
-   `onCall`).
+   (issue própria): o site passa a enviar o token no cabeçalho `X-Firebase-AppCheck`, e as rotas de
+   RSVP e presentes conferem com `getAppCheck().verifyToken()` (o `onRequest` não tem `enforceAppCheck`, que é só do
+   `onCall`). O webhook do Mercado Pago (protegido pela assinatura do provedor) e o health
+   (público) ficam sem App Check.
 
    **Ingress:** restringir a `internal-and-cloud-load-balancing` não é viável com rewrites do
    Hosting: o Hosting não é um balanceador do projeto, então o rewrite deixaria de chegar à função.
    Só daria com um balanceador externo próprio na frente, o que troca o Hosting como borda. O
-   ingress fica `all`; a proteção da URL direta de `rsvp` e `api` é o App Check.
+   ingress fica `all`; a proteção da URL direta da `api` é o App Check nas rotas do site.
 
 8. **Placeholders**: o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
    A trava acima precisa passar.
@@ -482,9 +496,8 @@ cobra pelo próprio site com o **Payment Brick** do Mercado Pago (checkout trans
 crédito à vista e Pix). Os dados do cartão são tokenizados no navegador pelo Mercado Pago e nunca
 passam pelo nosso servidor.
 
-A função `api` atende `/api/**` no Hosting. No `firebase.json`, as rotas do RSVP (`/api/rsvp` e
-`/api/rsvp/session` → `rsvp`, issue #5) ficam **antes** de `/api/**`, senão o Hosting mandaria o
-RSVP para a `api`. `functions/src/firebase-config.spec.ts` confere essa ordem.
+A função `api` atende `/api/**` no Hosting, inclusive o RSVP e o webhook (#18): o `firebase.json`
+tem um único rewrite para função, e `functions/src/firebase-config.spec.ts` confere isso.
 
 ### Como funciona
 
@@ -496,7 +509,7 @@ RSVP para a `api`. `functions/src/firebase-config.spec.ts` confere essa ordem.
    tentativa usa `X-Idempotency-Key` própria e `external_reference` igual ao id da reserva.
 3. **Pix**: o Mercado Pago só aceita validade de 30 minutos a 30 dias, então o Pix vale 31 minutos e a
    reserva se estende até ele vencer (regra confirmada pelo Vinicius). Cartão em análise segura a cota até o resultado.
-4. **Confirmação**: a função `mercadoPagoWebhook` confere o `x-signature`, consulta o pagamento na API e
+4. **Confirmação**: o webhook (`POST /api/webhooks/mercado-pago`, na função `api`) confere o `x-signature`, consulta o pagamento na API e
    aplica a transição de forma atômica e idempotente. Aprovado baixa a cota uma vez só; recusado ou
    cancelado depois do prazo libera a cota; Pix pago depois de a cota acabar é **estornado
    automaticamente** (chave de idempotência fixa por pagamento).
@@ -542,9 +555,16 @@ Parâmetros (em `functions/.env.<projeto>` ou no prompt do deploy):
 | `DONOR_NAME_ENABLED`       | `true` | pede "Seu nome"                      |
 | `DONOR_MESSAGE_ENABLED`    | `true` | pede "Mensagem para os noivos"       |
 
-No painel do Mercado Pago (Suas integrações → Webhooks), aponte o evento **Pagamentos** para a URL da
-função `mercadoPagoWebhook` (`https://us-central1-<projeto>.cloudfunctions.net/mercadoPagoWebhook`) e
-copie a assinatura secreta para `MERCADO_PAGO_WEBHOOK_SECRET`.
+No painel do Mercado Pago (Suas integrações → Webhooks), aponte o evento **Pagamentos** para a URL
+pública do webhook, na função `api` pelo Hosting (#18):
+
+```
+https://lara-e-greg.web.app/api/webhooks/mercado-pago
+```
+
+e copie a assinatura secreta para `MERCADO_PAGO_WEBHOOK_SECRET`. A mesma rota responde na URL direta
+da função (`https://us-central1-lg-site-casamento.cloudfunctions.net/api/webhooks/mercado-pago`),
+mas o cadastro usa a do Hosting. A antiga Cloud Function `mercadoPagoWebhook` não existe mais.
 
 Nos emuladores, os segredos vêm de `functions/.secret.local` (no `.gitignore`), com valores falsos
 (`npm run emulators` e `npm run emulators:smoke` criam os que faltarem):
@@ -562,7 +582,9 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
   `npm run test:emulator`, que sobe o emulador (precisa de Java). O Mercado Pago é simulado em
   memória: nenhum teste acessa a rede.
 - `npm run emulators:smoke` sobe Hosting, Functions e Firestore e confere, pelos rewrites, o RSVP
-  (`/api/rsvp`) e a lista de presentes (`/api/config`, `/api/presentes`, `/api/reservas/status`).
+  (`/api/rsvp`), a lista de presentes (`/api/config`, `/api/presentes`, `/api/reservas/status`), o
+  health (`/api/health`) e que o webhook (`/api/webhooks/mercado-pago`) recusa notificação sem
+  assinatura.
   `scripts/ensure-secret-local.mjs` completa `functions/.secret.local` com os segredos falsos que
   faltarem, sem trocar os existentes.
 - `npm run e2e -w web` testa o layout da lista e da página Presentear com a API e o SDK do Mercado
@@ -572,7 +594,8 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 ### Antes do primeiro deploy
 
 - Criar as credenciais do Mercado Pago (conta dos noivos) e gravar os três segredos acima.
-- Configurar o webhook no painel e `MERCADO_PAGO_WEBHOOK_URL`.
+- Configurar o webhook no painel e `MERCADO_PAGO_WEBHOOK_URL` com
+  `https://lara-e-greg.web.app/api/webhooks/mercado-pago`.
 - Cadastrar o catálogo real em `gifts` (fotos em `web/public` ou URLs).
 - Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
   página Presentear (há um `TODO(#6)` em `give-gift.html`).
