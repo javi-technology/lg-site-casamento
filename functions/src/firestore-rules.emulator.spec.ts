@@ -82,6 +82,41 @@ describe('regras do Firestore', () => {
       },
     );
 
+    it('lê config/site quando o documento só tem a flag giftsEnabled (#20)', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: false });
+      });
+      await assertSucceeds(getDoc(doc(firestore(), 'config/site')));
+    });
+
+    it('não lê config/site se o documento tiver outro campo além da flag', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: true, outro: 'x' });
+      });
+      await assertFails(getDoc(doc(firestore(), 'config/site')));
+    });
+
+    it('não lista config nem lê outros documentos de config', async () => {
+      const db = firestore();
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: true });
+        await setDoc(doc(firestoreOf(ctx), 'config/outro'), { giftsEnabled: true });
+      });
+      await assertFails(getDocs(collection(db, 'config')));
+      await assertFails(getDoc(doc(db, 'config/outro')));
+    });
+
+    it('não liga nem apaga a flag', async () => {
+      const db = firestore();
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: false });
+      });
+      await assertFails(setDoc(doc(db, 'config/site'), { giftsEnabled: true }));
+      await assertFails(updateDoc(doc(db, 'config/site'), { giftsEnabled: true }));
+      await assertFails(deleteDoc(doc(db, 'config/site')));
+      await assertFails(setDoc(doc(db, 'config/novo'), { giftsEnabled: true }));
+    });
+
     it('não lê nem escreve coleções desconhecidas', async () => {
       const db = firestore();
       await assertFails(getDoc(doc(db, 'outra/coisa')));

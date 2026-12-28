@@ -28,6 +28,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Flag da lista de presentes (issue #20): config/site { giftsEnabled: boolean }, desligada por
+    // padrão. Leitura pública só deste documento e só enquanto ele tiver apenas a flag; nunca lista
+    // a coleção config. Escrita negada a clientes: quem liga é o Vinicius, pelo console ou pelo
+    // Admin SDK. O site lê a flag pela api (/api/site), que usa o Admin SDK.
+    match /config/site {
+      allow get: if resource.data.keys().hasOnly(['giftsEnabled']);
+    }
+
     // Catálogo público da lista de presentes: só leitura.
     match /gifts/{giftId} {
       allow read: if true;
