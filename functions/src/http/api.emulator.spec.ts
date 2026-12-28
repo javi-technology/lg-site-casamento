@@ -388,7 +388,11 @@ describe('flag da lista de presentes (issue #20)', () => {
 
     it('não cria reserva nem pagamento', async () => {
       await call(reservation());
-      await call({ method: 'POST', path: '/api/pagamentos', body: { clientKey: KEY, method: 'pix' } });
+      await call({
+        method: 'POST',
+        path: '/api/pagamentos',
+        body: { clientKey: KEY, method: 'pix' },
+      });
 
       expect((await db.collection('reservations').get()).empty).toBe(true);
       expect((await db.doc('gifts/tacas').get()).get('quantityReserved')).toBe(0);
@@ -423,7 +427,11 @@ describe('flag da lista de presentes (issue #20)', () => {
       expect((await call({ path: '/api/presentes' })).statusCode).toBe(200);
       expect((await call({ path: '/api/config' })).statusCode).toBe(200);
       expect((await call(reservation())).statusCode).toBe(201);
-      const paid = await call({ method: 'POST', path: '/api/pagamentos', body: { clientKey: KEY, method: 'pix' } });
+      const paid = await call({
+        method: 'POST',
+        path: '/api/pagamentos',
+        body: { clientKey: KEY, method: 'pix' },
+      });
       expect(paid.statusCode).toBe(200);
     });
 

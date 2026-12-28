@@ -80,9 +80,14 @@ export interface GiftCatalogGate {
 /**
  * Trava condicional (issue #20): com a flag `config/site.giftsEnabled` desligada, a lista de
  * presentes não aparece nem aceita reservas, então o catálogo real não é exigido. Ligada, exige a
- * coleção `gifts` real e válida, como na issue #12.
+ * coleção `gifts` real e válida, como na issue #12. `require` confere o catálogo mesmo com a flag
+ * desligada: é o passo "conferir" antes de ligá-la.
  */
-export async function readGiftCatalogGate(db: Firestore): Promise<GiftCatalogGate> {
-  if (!(await readGiftsFlag(db))) return { giftsEnabled: false, problems: [] };
-  return { giftsEnabled: true, problems: await readGiftCatalogProblems(db) };
+export async function readGiftCatalogGate(
+  db: Firestore,
+  options: { require?: boolean } = {},
+): Promise<GiftCatalogGate> {
+  const giftsEnabled = await readGiftsFlag(db);
+  if (!giftsEnabled && !options.require) return { giftsEnabled, problems: [] };
+  return { giftsEnabled, problems: await readGiftCatalogProblems(db) };
 }

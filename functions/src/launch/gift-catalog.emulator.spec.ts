@@ -19,8 +19,8 @@ const REAL_GIFT = {
 };
 
 /** Roda o script de verdade contra o emulador; o timeout pega conexão que não fecha. */
-function runScript() {
-  const result = spawnSync(process.execPath, [SCRIPT, PROJECT], {
+function runScript(...args: string[]) {
+  const result = spawnSync(process.execPath, [SCRIPT, PROJECT, ...args], {
     encoding: 'utf8',
     timeout: 15_000,
     env: { ...process.env },
@@ -92,6 +92,17 @@ describe('scripts/check-gift-catalog.ts', () => {
     expect(result.output).toContain('config/site');
     expect(result.output).not.toContain('pronto para publicar');
     expect(result.status).toBe(0);
+  });
+
+  it('com --exigir confere o catálogo mesmo com a flag desligada (antes de ligar)', async () => {
+    const empty = runScript('--exigir');
+    expect(empty.status).toBe(1);
+    expect(empty.output).toContain('vazio');
+
+    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
+    const ready = runScript('--exigir');
+    expect(ready.output).toContain('pronto para publicar');
+    expect(ready.status).toBe(0);
   });
 
   it('com a flag ligada sai com 1 se o catálogo estiver vazio', async () => {
