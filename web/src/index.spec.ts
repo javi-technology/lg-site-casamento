@@ -38,8 +38,10 @@ describe('index.html', () => {
     const image = new URL(meta('property="og:image"') ?? '');
     // O build copia public/ para a raiz do site (assets do angular.json), então
     // https://<domínio>/<arquivo> corresponde a public/<arquivo>.
-    const angular = JSON.parse(readFileSync(resolve(process.cwd(), 'angular.json'), 'utf8'));
-    const assets: unknown[] = angular.projects.web.architect.build.options.assets;
+    const angular = JSON.parse(readFileSync(resolve(process.cwd(), 'angular.json'), 'utf8')) as {
+      projects: { web: { architect: { build: { options: { assets: unknown[] } } } } };
+    };
+    const assets = angular.projects.web.architect.build.options.assets;
     expect(assets).toContainEqual({ glob: '**/*', input: 'public' });
     const file = resolve(process.cwd(), 'public', decodeURIComponent(image.pathname).slice(1));
     expect(file.startsWith(resolve(process.cwd(), 'public') + '/')).toBe(true);
