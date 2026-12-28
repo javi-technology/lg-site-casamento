@@ -1,11 +1,18 @@
 import { TestBed } from '@angular/core/testing';
+import { buildWhatsAppUrl } from './links';
 import { siteConfig } from './site-config';
 import { SITE_CONFIG } from './site-config.model';
 
-describe('siteConfig (padrões provisórios)', () => {
-  it('não define nomes do casal nem número de WhatsApp', () => {
-    expect(siteConfig.coupleNames).toBe('');
-    expect(siteConfig.whatsappNumber).toBe('');
+describe('siteConfig (dados definitivos do lançamento, issue #15)', () => {
+  it('mostra os nomes do casal confirmados pelo Vinicius', () => {
+    expect(siteConfig.coupleNames).toBe('Lara e Greg');
+  });
+
+  it('leva o WhatsApp dos noivos para https://wa.me/5567999985019 (DDI 55, DDD 67)', () => {
+    expect(buildWhatsAppUrl(siteConfig.whatsappNumber)).toBe('https://wa.me/5567999985019');
+    expect(buildWhatsAppUrl(siteConfig.whatsappNumber, siteConfig.whatsappMessage)).toBe(
+      'https://wa.me/5567999985019',
+    );
   });
 
   it('aponta o "Como chegar" para a busca do Andar43 no Google Maps', () => {
@@ -15,10 +22,6 @@ describe('siteConfig (padrões provisórios)', () => {
           'Andar43, Praça Pedro Lessa, nº 110, Edifício Mirante do Vale, sala 043/07, São Paulo – SP',
         ),
     );
-  });
-
-  it('nunca traz os nomes de referência "Greg & Lara"', () => {
-    expect(JSON.stringify(siteConfig)).not.toMatch(/greg|lara/i);
   });
 
   it('é a configuração injetada por padrão', () => {

@@ -59,6 +59,7 @@ describe('HomePage', () => {
 
       const order = [
         'Vamos nos casar',
+        'Lara e Greg',
         'Sábado, 13 de fevereiro de 2027',
         'Chegada às 17h30',
         'Andar43',
@@ -73,7 +74,9 @@ describe('HomePage', () => {
 
       const rule = page.querySelector('[data-testid="filete"]');
       expect(rule?.getAttribute('aria-hidden')).toBe('true');
-      expect(rule?.previousElementSibling?.tagName).toBe('H1');
+      // Com a configuração padrão, os nomes do casal ficam entre o título e o filete.
+      expect(rule?.previousElementSibling?.getAttribute('data-testid')).toBe('nomes-do-casal');
+      expect(rule?.previousElementSibling?.previousElementSibling?.tagName).toBe('H1');
     });
 
     it('mantém "Edifício Mirante do Vale" sem quebra de linha (espaços não separáveis)', async () => {
@@ -112,10 +115,12 @@ describe('HomePage', () => {
       expect(names?.nextElementSibling?.getAttribute('data-testid')).toBe('filete');
     });
 
-    it('nunca mostra "Greg & Lara" com a configuração padrão', async () => {
+    it('mostra os nomes definitivos "Lara e Greg" com a configuração padrão (#15)', async () => {
       const page = await render();
 
-      expect(page.textContent).not.toMatch(/greg|lara/i);
+      const names = page.querySelectorAll('[data-testid="nomes-do-casal"]');
+      expect(names).toHaveLength(1);
+      expect(text(names[0])).toBe('Lara e Greg');
     });
   });
 

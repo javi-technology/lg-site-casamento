@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Teste de layout em navegador real (Chromium). Sobe o build de produção duas vezes: com a
-// configuração padrão (sem nomes nem WhatsApp) e com a configuração de exemplo preenchida.
+// configuração padrão (nomes e WhatsApp definitivos, #15) e com a configuração de exemplo preenchida.
 // Portas próprias, trocáveis por E2E_PORT para não colidir com outros projetos.
 const port = Number(process.env['E2E_PORT'] ?? 4321);
 const examplePort = port + 1;

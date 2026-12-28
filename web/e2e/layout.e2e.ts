@@ -231,3 +231,13 @@ test('os botões internos navegam para as rotas e voltam ao convite', async ({ p
   await page.getByRole('link', { name: 'Lista de presentes' }).click();
   await expect(page).toHaveURL(/\/lista-de-presentes$/);
 });
+
+test('mostra os nomes definitivos do casal e o WhatsApp dos noivos (#15)', async ({ page }) => {
+  test.skip(test.info().project.name !== 'padrao', 'roda só com a configuração de produção');
+  await open(page, 390, '/');
+
+  await expect(page.getByTestId('nomes-do-casal')).toHaveText('Lara e Greg');
+  const whatsapp = page.getByRole('contentinfo').getByRole('link');
+  await expect(whatsapp).toHaveText('Fale com os noivos no WhatsApp');
+  await expect(whatsapp).toHaveAttribute('href', 'https://wa.me/5567999985019');
+});
