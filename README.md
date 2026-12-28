@@ -278,7 +278,15 @@ deploys nunca rodam juntos. As actions são fixadas por SHA.
   página "Em breve" (`component` ou `loadComponent`), ou não tiverem componente legível.
 
 `site-config.ts` e `app.routes.ts` são lidos pelo AST do TypeScript (pacote `typescript`, por isso
-a trava roda depois do `npm ci`): comentários e outros objetos do arquivo ficam de fora.
+a trava roda depois do `npm ci`): comentários e outros objetos do arquivo ficam de fora. A leitura
+usa lista de permissão estrita e falha fechado em qualquer outra forma:
+
+- `siteConfig` e cada rota só com propriedades `nome: valor` (sem spread, shorthand, propriedade
+  computada, método, getter ou setter), e o array `routes` só com objetos `{ ... }`;
+- `component` só como identificador;
+- `loadComponent` só como `() => import('<caminho>')` ou
+  `() => import('<caminho>').then((m) => m.<Tela>)` (a função do `then` pode ter um bloco com um
+  único `return m.<Tela>`), sem `ComingSoonPage` nem `coming-soon` no caminho ou no nome.
 
 O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
 (`functions/src/launch/gift-catalog.ts`): falha se `gifts` estiver vazio, tiver presentes de

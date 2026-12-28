@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -304,6 +304,141 @@ export const routes: Routes = [
     const result = check({}, { 'web/src/app/app.routes.ts': source });
     expect(result.status).toBe(1);
     expect(result.output).toContain('lista-de-presentes');
+  });
+
+  describe('lista de permissão estrita (AST)', () => {
+    const config = (body: string) => ({
+      'web/src/app/site-config.ts': `export const siteConfig: SiteConfig = {\n${body}\n};\n`,
+    });
+    const VALID_FIELDS = `  coupleNames: 'Maria & João',\n  whatsappNumber: '+55 21 98765-4321',`;
+
+    it.each([
+      ['spread', `${VALID_FIELDS}\n  ...override,`],
+      [
+        'propriedade computada',
+        `  ['coupleNames']: 'Maria & João',\n  whatsappNumber: '+55 21 98765-4321',`,
+      ],
+      ['shorthand', `  coupleNames,\n  whatsappNumber: '+55 21 98765-4321',`],
+      ['método', `${VALID_FIELDS}\n  mapUrl() { return 'x'; },`],
+      [
+        'getter',
+        `  get coupleNames() { return 'Maria & João'; },\n  whatsappNumber: '+55 21 98765-4321',`,
+      ],
+      ['setter', `${VALID_FIELDS}\n  set mapUrl(value: string) {},`],
+    ])('falha fechado com %s em siteConfig', (_label, body) => {
+      const result = check({}, config(body));
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('siteConfig');
+    });
+
+    const routesFile = (body: string) => ({
+      'web/src/app/app.routes.ts': `export const routes: Routes = [\n  { path: 'confirmar-presenca', component: RsvpPage },\n${body}\n];\n`,
+    });
+
+    it.each([
+      [
+        'spread numa rota',
+        `  { path: 'lista-de-presentes', component: GiftListPage, ...override },`,
+      ],
+      ['shorthand numa rota', `  { path: 'lista-de-presentes', component },`],
+      [
+        'propriedade computada numa rota',
+        `  { path: 'lista-de-presentes', ['component']: GiftListPage },`,
+      ],
+      [
+        'método numa rota',
+        `  { path: 'lista-de-presentes', component: GiftListPage, canMatch() { return true; } },`,
+      ],
+      [
+        'spread no array',
+        `  ...extras,\n  { path: 'lista-de-presentes', component: GiftListPage },`,
+      ],
+      [
+        'elemento que não é objeto',
+        `  rotaDePresentes,\n  { path: 'lista-de-presentes', component: GiftListPage },`,
+      ],
+    ])('falha fechado com %s', (_label, body) => {
+      const result = check({}, routesFile(body));
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('routes');
+    });
+
+    it.each([
+      [
+        'import sem usar o retorno',
+        `() => { void import('./pages/gift-list/gift-list'); return Promise.resolve(OutraTela); }`,
+      ],
+      ['import com caminho variável', `() => import(caminho).then((m) => m.GiftListPage)`],
+      [
+        'then que não lê do módulo',
+        `() => import('./pages/gift-list/gift-list').then((m) => outro.GiftListPage)`,
+      ],
+      [
+        'then encadeado',
+        `() => import('./pages/gift-list/gift-list').then((m) => m.GiftListPage).then(() => OutraTela)`,
+      ],
+      [
+        'then com bloco de dois comandos',
+        `() => import('./pages/gift-list/gift-list').then((m) => { log(); return m.GiftListPage; })`,
+      ],
+      ['função com parâmetro', `(x) => import('./pages/gift-list/gift-list')`],
+      ['função comum', `function () { return import('./pages/gift-list/gift-list'); }`],
+      ['import direto do placeholder', `() => import('./pages/coming-soon/coming-soon')`],
+      [
+        'nome do placeholder no then',
+        `() => import('./pages/gift-list/gift-list').then((m) => m.ComingSoonPage)`,
+      ],
+      ['identificador', `carregarPresentes`],
+    ])('recusa loadComponent com %s', (_label, loader) => {
+      const result = check(
+        {},
+        routesFile(`  { path: 'lista-de-presentes', loadComponent: ${loader} },`),
+      );
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('lista-de-presentes');
+    });
+
+    it.each([
+      [
+        'then com corpo de expressão',
+        `() => import('./pages/gift-list/gift-list').then((m) => m.GiftListPage)`,
+      ],
+      [
+        'then com um único return',
+        `() => import('./pages/gift-list/gift-list').then((m) => { return m.GiftListPage; })`,
+      ],
+      ['import direto', `() => import('./pages/gift-list/gift-list')`],
+    ])('aceita loadComponent com %s', (_label, loader) => {
+      const result = check(
+        {},
+        routesFile(`  { path: 'lista-de-presentes', loadComponent: ${loader} },`),
+      );
+      expect(result.output).toContain('pronto para publicar');
+      expect(result.status).toBe(0);
+    });
+
+    it('recusa component que não é identificador', () => {
+      const result = check(
+        {},
+        routesFile(`  { path: 'lista-de-presentes', component: telas.GiftListPage },`),
+      );
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('lista-de-presentes');
+    });
+
+    it('aceita o app.routes.ts e o site-config.example.ts reais do repositório', () => {
+      const real = (path: string) =>
+        readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8');
+      const result = check(
+        {},
+        {
+          'web/src/app/app.routes.ts': real('web/src/app/app.routes.ts'),
+          'web/src/app/site-config.example.ts': real('web/src/app/site-config.example.ts'),
+        },
+      );
+      expect(result.output).toContain('pronto para publicar');
+      expect(result.status).toBe(0);
+    });
   });
 
   it('falha se a confirmação de presença (#5) ainda for "Em breve"', () => {

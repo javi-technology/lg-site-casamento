@@ -50,13 +50,18 @@ function exportedConst(sourceFile, name) {
   return null;
 }
 
-/** Propriedades `nome: valor` de um objeto literal (só as de nome fixo). */
+/**
+ * Propriedades `nome: valor` de um objeto literal. Lista de permissão estrita: só PropertyAssignment
+ * com nome identificador ou string literal. Spread, propriedade computada, shorthand, método,
+ * getter ou setter devolvem null (falha fechado), porque podem trocar o valor lido.
+ */
 function properties(object) {
   const map = new Map();
   for (const property of object.properties) {
-    if (!ts.isPropertyAssignment(property)) continue;
+    if (!ts.isPropertyAssignment(property)) return null;
     const { name } = property;
-    if (ts.isIdentifier(name) || ts.isStringLiteral(name)) map.set(name.text, property.initializer);
+    if (!ts.isIdentifier(name) && !ts.isStringLiteral(name)) return null;
+    map.set(name.text, property.initializer);
   }
   return map;
 }
@@ -70,10 +75,73 @@ function literalText(node) {
   return null;
 }
 
-/** Objeto literal de `export const siteConfig`; null se não existir ou não for literal. */
+/** Objeto literal de `export const siteConfig`; null se não existir, não for literal ou tiver algo fora da lista de permissão. */
 function siteConfigObject(path) {
   const value = exportedConst(parse(path), 'siteConfig');
   return value && ts.isObjectLiteralExpression(value) ? properties(value) : null;
+}
+
+/** Caminho de `import('<literal>')`; null para qualquer outra expressão. */
+function importPath(node) {
+  const call = unwrap(node);
+  if (
+    !call ||
+    !ts.isCallExpression(call) ||
+    call.expression.kind !== ts.SyntaxKind.ImportKeyword ||
+    call.arguments.length !== 1
+  ) {
+    return null;
+  }
+  return literalText(call.arguments[0]);
+}
+
+/** Nome lido em `(m) => m.<Nome>` ou `(m) => { return m.<Nome>; }`; null para outras formas. */
+function moduleMember(node) {
+  const fn = unwrap(node);
+  if (!fn || !ts.isArrowFunction(fn) || fn.parameters.length !== 1) return null;
+  const param = fn.parameters[0].name;
+  if (!ts.isIdentifier(param)) return null;
+  let body = fn.body;
+  if (ts.isBlock(body)) {
+    const [only, ...rest] = body.statements;
+    if (rest.length > 0 || !only || !ts.isReturnStatement(only) || !only.expression) return null;
+    body = only.expression;
+  }
+  body = unwrap(body);
+  if (
+    !ts.isPropertyAccessExpression(body) ||
+    !ts.isIdentifier(body.expression) ||
+    body.expression.text !== param.text ||
+    !ts.isIdentifier(body.name)
+  ) {
+    return null;
+  }
+  return body.name.text;
+}
+
+/**
+ * Tela de um loadComponent. Só duas formas passam: `() => import('<literal>')` e
+ * `() => import('<literal>').then((m) => m.<Nome>)`. Devolve { path, name } ou null.
+ */
+function lazyScreen(node) {
+  const fn = unwrap(node);
+  if (!fn || !ts.isArrowFunction(fn) || fn.parameters.length !== 0 || ts.isBlock(fn.body)) {
+    return null;
+  }
+  const body = unwrap(fn.body);
+  const direct = importPath(body);
+  if (direct !== null) return { path: direct, name: null };
+  if (
+    !ts.isCallExpression(body) ||
+    !ts.isPropertyAccessExpression(body.expression) ||
+    body.expression.name.text !== 'then' ||
+    body.arguments.length !== 1
+  ) {
+    return null;
+  }
+  const path = importPath(body.expression.expression);
+  const name = moduleMember(body.arguments[0]);
+  return path !== null && name !== null ? { path, name } : null;
 }
 
 /** Texto para comparar com o exemplo: sem diferença de caixa nem de espaços. */
@@ -103,10 +171,14 @@ const problems = [];
 
 // site-config.ts
 const config = siteConfigObject('web/src/app/site-config.ts');
-const example = siteConfigObject('web/src/app/site-config.example.ts') ?? new Map();
+const example = siteConfigObject('web/src/app/site-config.example.ts');
 if (!config) {
   problems.push(
-    'siteConfig: `export const siteConfig = { ... }` não encontrado em site-config.ts; não dá para conferir coupleNames nem whatsappNumber.',
+    'siteConfig: site-config.ts precisa de `export const siteConfig = { ... }` só com propriedades `nome: valor` (sem spread, shorthand, computada, método, getter ou setter).',
+  );
+} else if (!example) {
+  problems.push(
+    'siteConfig: site-config.example.ts precisa de `export const siteConfig = { ... }` só com propriedades `nome: valor`, para comparar com o exemplo.',
   );
 } else {
   const names = literalText(config.get('coupleNames'));
@@ -153,25 +225,37 @@ if (ogs.length > 1) {
   }
 }
 
-// app.routes.ts
+// app.routes.ts: só objetos literais no array, cada um só com propriedades `nome: valor`.
 const routesValue = exportedConst(parse('web/src/app/app.routes.ts'), 'routes');
-const routeObjects =
-  routesValue && ts.isArrayLiteralExpression(routesValue)
-    ? routesValue.elements.map(unwrap).filter((e) => e && ts.isObjectLiteralExpression(e))
-    : [];
+let routeObjects = [];
+if (!routesValue || !ts.isArrayLiteralExpression(routesValue)) {
+  problems.push('routes: `export const routes = [ ... ]` não encontrado em app.routes.ts.');
+} else {
+  const parsed = routesValue.elements.map((element) => {
+    const value = unwrap(element);
+    return value && ts.isObjectLiteralExpression(value) ? properties(value) : null;
+  });
+  if (parsed.some((route) => route === null)) {
+    problems.push(
+      'routes: cada item de `export const routes` precisa ser um objeto `{ ... }` só com propriedades `nome: valor` (sem spread, shorthand, computada ou método).',
+    );
+  }
+  routeObjects = parsed.filter((route) => route !== null);
+}
+
+const isPlaceholder = (text) => /ComingSoonPage|coming-soon/.test(text ?? '');
 
 /** Situação da tela de uma rota: 'ok', 'placeholder' ou 'sem-componente'. */
 function routeScreen(route) {
-  const component = unwrap(route.get('component'));
-  if (component) {
-    if (!ts.isIdentifier(component)) return 'sem-componente';
-    return component.text === 'ComingSoonPage' ? 'placeholder' : 'ok';
+  if (route.has('component')) {
+    const component = unwrap(route.get('component'));
+    if (!component || !ts.isIdentifier(component)) return 'sem-componente';
+    return isPlaceholder(component.text) ? 'placeholder' : 'ok';
   }
-  const loader = route.get('loadComponent');
-  if (loader) {
-    const code = loader.getText();
-    if (/ComingSoonPage|coming-soon/.test(code)) return 'placeholder';
-    return /\bimport\s*\(/.test(code) ? 'ok' : 'sem-componente';
+  if (route.has('loadComponent')) {
+    const screen = lazyScreen(route.get('loadComponent'));
+    if (!screen) return 'sem-componente';
+    return isPlaceholder(screen.path) || isPlaceholder(screen.name) ? 'placeholder' : 'ok';
   }
   return 'sem-componente';
 }
@@ -180,14 +264,16 @@ for (const [path, issue] of [
   ['confirmar-presenca', '#5'],
   ['lista-de-presentes', '#6'],
 ]) {
-  const route = routeObjects.map(properties).find((r) => literalText(r.get('path')) === path);
+  const route = routeObjects.find((r) => literalText(r.get('path')) === path);
   const screen = route ? routeScreen(route) : null;
   if (!route) {
     problems.push(`${path}: rota da tela ${issue} não encontrada em \`export const routes\`.`);
   } else if (screen === 'placeholder') {
     problems.push(`${path}: a tela ${issue} ainda é o placeholder "Em breve" (ComingSoonPage).`);
   } else if (screen === 'sem-componente') {
-    problems.push(`${path}: a rota da tela ${issue} não tem component nem loadComponent legível.`);
+    problems.push(
+      `${path}: a rota da tela ${issue} precisa de \`component: <Tela>\` ou \`loadComponent: () => import('<caminho>')\` (com \`.then((m) => m.<Tela>)\` opcional).`,
+    );
   }
 }
 
