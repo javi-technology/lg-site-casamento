@@ -300,8 +300,9 @@ As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive
 (`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
 placeholder, nenhum deploy passa.
 
-Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode
-localmente com `node scripts/check-launch-ready.mjs` (depois do `npm install`).
+Hoje a trava falha de propósito: falta o `og:image` do domínio final (nomes e WhatsApp já estão
+definitivos desde a #15). Rode localmente com `node scripts/check-launch-ready.mjs` (depois do
+`npm install`).
 
 ### Autenticação: Workload Identity Federation
 
