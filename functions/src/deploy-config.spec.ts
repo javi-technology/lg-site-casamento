@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
+import * as functions from './index';
 
 // Configuração de publicação (issue #12): projeto real só no deploy manual; emuladores, testes e
 // smoke sempre presos ao projeto demo, com --project explícito.
@@ -201,17 +202,21 @@ describe('workflow de deploy', () => {
   });
 
   it('depois de autenticar e antes de publicar, confere que todo segredo das Functions existe', () => {
-    const secrets = [...read('functions/src/index.ts').matchAll(/defineSecret\('(\w+)'\)/g)].map(
+    const declared = [...read('functions/src/index.ts').matchAll(/defineSecret\('(\w+)'\)/g)].map(
       (m) => m[1] ?? '',
     );
-    expect(secrets).toEqual(
-      expect.arrayContaining([
-        'RSVP_IP_HMAC_KEY',
-        'MERCADO_PAGO_ACCESS_TOKEN',
-        'MERCADO_PAGO_PUBLIC_KEY',
-        'MERCADO_PAGO_WEBHOOK_SECRET',
-      ]),
-    );
+    // Os segredos ligados de fato às funções publicadas (hoje, todos na api, #18).
+    const bound = Object.values(functions).flatMap((fn) => {
+      const vars = fn.__endpoint.secretEnvironmentVariables;
+      return Array.isArray(vars) ? vars.map((s) => s.key) : [];
+    });
+    const secrets = [...new Set([...declared, ...bound])].sort();
+    expect(secrets).toEqual([
+      'MERCADO_PAGO_ACCESS_TOKEN',
+      'MERCADO_PAGO_PUBLIC_KEY',
+      'MERCADO_PAGO_WEBHOOK_SECRET',
+      'RSVP_IP_HMAC_KEY',
+    ]);
     const auth = index((step) => step.uses?.startsWith('google-github-actions/auth@') ?? false);
     const check = index(runs(/gcloud secrets versions describe latest/));
     expect(check).toBeGreaterThan(auth);
@@ -275,5 +280,43 @@ describe('workflow de deploy', () => {
     }
     expect(deployStep.env?.['ONLY']).toBe('${{ inputs.only }}');
     expect(deployStep.run).toContain('--only "$ONLY"');
+  });
+});
+
+describe('consolidação das rotas HTTP na função api (#18)', () => {
+  const WEBHOOK_URL = 'https://lara-e-greg.web.app/api/webhooks/mercado-pago';
+
+  it('o workflow de deploy lista só as funções que existem', () => {
+    const text = read('.github/workflows/deploy.yml');
+    expect(text).toContain('api, purgeRsvp e expireGiftReservations');
+    expect(text).not.toContain('mercadoPagoWebhook');
+    expect(text).not.toMatch(/Functions rsvp|, health,/);
+  });
+
+  it('o input only e a validação do ONLY não citam funções removidas', () => {
+    const dispatch = workflow('deploy.yml').on['workflow_dispatch'] as {
+      inputs: Record<string, { options: string[] }>;
+    };
+    const run =
+      workflow('deploy.yml').jobs['deploy']?.steps.find((s) =>
+        /firebase\s+deploy/.test(s.run ?? ''),
+      )?.run ?? '';
+    const removed = /functions:(health|rsvp|mercadoPagoWebhook)\b/;
+    for (const option of dispatch.inputs['only']?.options ?? []) {
+      expect(option).not.toMatch(removed);
+    }
+    expect(run).toContain('case "$ONLY" in');
+    expect(run).not.toMatch(removed);
+  });
+
+  it('o README registra a nova URL do webhook para o painel do Mercado Pago', () => {
+    const readme = read('README.md');
+    expect(readme).toContain(WEBHOOK_URL);
+    expect(readme).not.toContain('cloudfunctions.net/mercadoPagoWebhook');
+    expect(readme).not.toContain('função `mercadoPagoWebhook`');
+    expect(readme).not.toContain('função `health`');
+    expect(readme).not.toContain('função `rsvp`');
+    expect(readme).toContain('us-central1/api/health');
+    expect(readme).not.toMatch(/us-central1\/health\b/);
   });
 });
