@@ -91,3 +91,26 @@ export async function readGiftCatalogGate(
   if (!giftsEnabled && !options.require) return { giftsEnabled, problems: [] };
   return { giftsEnabled, problems: await readGiftCatalogProblems(db) };
 }
+
+/** Argumentos aceitos por `check-gift-catalog`: um projeto e, opcional, `--exigir`. */
+export interface CatalogCheckArgs {
+  projectId: string;
+  requireCatalog: boolean;
+}
+
+/**
+ * Lê `<projeto> [--exigir]`, com `--exigir` em qualquer posição. Recusa (null) argumento
+ * desconhecido, projeto começando com `-` e qualquer número de projetos diferente de um, para
+ * `--exigir` nunca virar nome de projeto nem um erro de digitação passar em silêncio.
+ */
+export function parseCatalogCheckArgs(args: readonly string[]): CatalogCheckArgs | null {
+  const projects: string[] = [];
+  let requireCatalog = false;
+  for (const arg of args) {
+    if (arg === '--exigir') requireCatalog = true;
+    else if (arg.startsWith('-')) return null;
+    else projects.push(arg);
+  }
+  const [projectId] = projects;
+  return projects.length === 1 && projectId ? { projectId, requireCatalog } : null;
+}

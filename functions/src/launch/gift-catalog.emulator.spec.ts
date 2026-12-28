@@ -105,6 +105,31 @@ describe('scripts/check-gift-catalog.ts', () => {
     expect(ready.status).toBe(0);
   });
 
+  it('aceita --exigir antes do projeto', () => {
+    const result = spawnSync(process.execPath, [SCRIPT, '--exigir', PROJECT], {
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: { ...process.env },
+    });
+    expect(result.stdout + result.stderr).toContain('vazio');
+    expect(result.status).toBe(1);
+  });
+
+  it.each([
+    ['argumento desconhecido', [PROJECT, '--exijir']],
+    ['projeto começando com -', ['-demo']],
+    ['só --exigir, sem projeto', ['--exigir']],
+  ])('sai com 2 e mostra o uso com %s', (_caso, args) => {
+    const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: { ...process.env },
+    });
+    expect(result.signal).toBeNull();
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Uso:');
+  });
+
   it('com a flag ligada sai com 1 se o catálogo estiver vazio', async () => {
     await flagOn();
     const result = runScript();

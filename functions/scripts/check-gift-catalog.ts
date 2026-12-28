@@ -3,18 +3,18 @@
 // site, então o catálogo não é exigido; ligada, falha se a coleção gifts do projeto estiver vazia,
 // com presentes de exemplo ou incompletos. A trava de placeholders (scripts/check-launch-ready.mjs)
 // não depende da flag. Uso: node functions/scripts/check-gift-catalog.ts <projeto> [--exigir].
-// --exigir confere o catálogo mesmo com a flag desligada (antes de ligá-la). Só imprime ids.
+// --exigir (em qualquer posição) confere o catálogo mesmo com a flag desligada, antes de ligá-la.
+// Argumento desconhecido ou projeto começando com - saem com 2. Só imprime ids.
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { readGiftCatalogGate } from '../src/launch/gift-catalog.ts';
+import { parseCatalogCheckArgs, readGiftCatalogGate } from '../src/launch/gift-catalog.ts';
 
-const projectId = process.argv[2];
-if (!projectId) {
+const args = parseCatalogCheckArgs(process.argv.slice(2));
+if (!args) {
   console.error('Uso: node functions/scripts/check-gift-catalog.ts <projeto> [--exigir]');
   process.exit(2);
 }
-
-const requireCatalog = process.argv.slice(3).includes('--exigir');
+const { projectId, requireCatalog } = args;
 
 const app = initializeApp({ projectId });
 const db = getFirestore(app);
