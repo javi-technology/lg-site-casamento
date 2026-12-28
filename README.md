@@ -79,13 +79,13 @@ máquina; mude em `firebase.json` se precisar.
 ## Configuração do convite
 
 O conteúdo fixo do convite (título, data, chegada, local, endereço e traje) fica em
-`web/src/app/invitation.ts`. O que os noivos ainda vão definir fica em
+`web/src/app/invitation.ts`. O que os noivos definem fica em
 **`web/src/app/site-config.ts`**; basta trocar o valor e publicar de novo:
 
-| Campo             | Padrão provisório                           | Efeito                                                                                                                                     |
+| Campo             | Valor atual                                 | Efeito                                                                                                                                     |
 | ----------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `coupleNames`     | vazio                                       | Nomes entre o título e o filete. Vazio: a página não mostra nomes. Nunca use os nomes de referência do material visual.                    |
-| `whatsappNumber`  | vazio                                       | Número com DDI e DDD, em qualquer formato (`+55 11 91234-5678`); só os dígitos entram no `wa.me`. Vazio: o rodapé de WhatsApp não aparece. |
+| `coupleNames`     | `Lara e Greg` (confirmado na #15)           | Nomes entre o título e o filete. Vazio: a página não mostra nomes.                                                                         |
+| `whatsappNumber`  | WhatsApp oficial dos noivos (#15)           | Número com DDI e DDD, em qualquer formato (`+55 11 91234-5678`); só os dígitos entram no `wa.me`. Vazio: o rodapé de WhatsApp não aparece. |
 | `whatsappMessage` | vazio                                       | Texto que já vem escrito na conversa (opcional, vai codificado no link).                                                                   |
 | `mapUrl`          | busca do Google Maps por Andar43 + endereço | Destino do botão "Como chegar" (abre em outra aba). Pode ser trocado por um link do Waze ou de um local salvo no Maps.                     |
 
@@ -302,8 +302,9 @@ As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive
 (`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
 placeholder, nenhum deploy passa.
 
-Hoje a trava falha de propósito: faltam nomes e WhatsApp (o `og:image` já usa o domínio final). Rode
-localmente com `node scripts/check-launch-ready.mjs` (depois do `npm install`).
+Com os nomes do casal e o WhatsApp (#15) e o `og:image` do domínio final (#14) definitivos, a trava
+do repositório passa. Rode localmente com `node scripts/check-launch-ready.mjs` (depois do
+`npm install`).
 
 ### Autenticação: Workload Identity Federation
 
@@ -431,7 +432,7 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    Só daria com um balanceador externo próprio na frente, o que troca o Hosting como borda. O
    ingress fica `all`; a proteção da URL direta de `rsvp` e `api` é o App Check.
 
-8. **Placeholders**: nomes do casal e WhatsApp em `site-config.ts` e o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
+8. **Placeholders**: o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
    A trava acima precisa passar.
 
 9. **Primeiro deploy**: Actions → Deploy → Run workflow (`only: tudo`), aprovar no Environment e

@@ -1,14 +1,16 @@
 import type { Routes } from '@angular/router';
-import { INVITATION } from './invitation';
 import { GiftListPage } from './pages/gift-list/gift-list';
 import { GiveGiftPage } from './pages/give-gift/give-gift';
 import { HomePage } from './pages/home/home';
 import { RsvpPage } from './rsvp/rsvp-page';
+import { siteConfig } from './site-config';
+import { siteTitle } from './site-title';
 
-const SITE_TITLE = INVITATION.heading;
+// Mesma fonte do <title> e do og:title estáticos de index.html (conferido em index.spec.ts).
+const SITE_TITLE = siteTitle(siteConfig.coupleNames);
 
 export const routes: Routes = [
-  { path: '', component: HomePage, title: `${SITE_TITLE} · 13 de fevereiro de 2027` },
+  { path: '', component: HomePage, title: SITE_TITLE },
   {
     path: 'confirmar-presenca',
     component: RsvpPage,

@@ -441,6 +441,28 @@ export const routes: Routes = [
     });
   });
 
+  it('aceita os nomes do casal e o WhatsApp do site-config.ts real do repositório (#15)', () => {
+    const real = (path: string) =>
+      readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8');
+    const result = check(
+      {},
+      {
+        'web/src/app/site-config.ts': real('web/src/app/site-config.ts'),
+        'web/src/app/site-config.example.ts': real('web/src/app/site-config.example.ts'),
+      },
+    );
+    expect(result.output).toContain('pronto para publicar');
+    expect(result.status).toBe(0);
+  });
+
+  it('passa no repositório real, sem placeholder nenhum (#14 e #15)', () => {
+    const root = resolve(import.meta.dirname, '../..');
+    const result = spawnSync(process.execPath, [SCRIPT, root], { encoding: 'utf8' });
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('pronto para publicar');
+    expect(result.status).toBe(0);
+  });
+
   it('falha se a confirmação de presença (#5) ainda for "Em breve"', () => {
     const result = check({ rsvpComponent: 'ComingSoonPage' });
     expect(result.status).toBe(1);

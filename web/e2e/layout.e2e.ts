@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
@@ -15,6 +17,11 @@ const WIDTHS = [
 ];
 
 const PAGES = ['/', '/confirmar-presenca', '/lista-de-presentes'];
+
+// Nomes do casal em cada projeto: site-config.ts (padrao) ou site-config.example.ts (exemplo).
+const COUPLE_NAMES: Record<string, string> = { padrao: 'Lara e Greg', exemplo: 'Ana & Bruno' };
+const coupleNamesFor = (): string => COUPLE_NAMES[test.info().project.name] ?? '';
+const siteTitleFor = (): string => `${coupleNamesFor()} · Vamos nos casar`;
 
 async function open(page: Page, width: number, path: string): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
@@ -109,6 +116,40 @@ for (const { width, label } of WIDTHS) {
         expect(padding).toBe(20);
       } else {
         expect(card.x).toBeGreaterThanOrEqual(24);
+      }
+    });
+
+    test('os nomes do casal ficam numa linha só, centrados, sem rolagem (#15)', async ({
+      page,
+    }) => {
+      await open(page, width, '/');
+
+      const names = page.getByTestId('nomes-do-casal');
+      await expect(names).toHaveText(coupleNamesFor());
+      const { lines, lineHeight, overflow } = await names.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const tops = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top)));
+        return {
+          lines: tops.size,
+          lineHeight: parseFloat(getComputedStyle(el).lineHeight),
+          overflow: el.scrollWidth - el.clientWidth,
+        };
+      });
+      expect(lines).toBe(1);
+      expect((await names.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(lineHeight + 1);
+      expect(overflow).toBeLessThanOrEqual(0);
+      expect(await names.evaluate((el) => getComputedStyle(el).textAlign)).toBe('center');
+
+      const dir = process.env['QA_SCREENSHOTS_DIR'];
+      if (dir && (width === 320 || width === 360)) {
+        mkdirSync(dir, { recursive: true });
+        await page.screenshot({
+          path: join(dir, `home-${String(width)}px-${test.info().project.name}.png`),
+          fullPage: true,
+          animations: 'disabled',
+          caret: 'hide',
+        });
       }
     });
 
@@ -223,11 +264,21 @@ test('os botões internos navegam para as rotas e voltam ao convite', async ({ p
 
   await page.getByRole('link', { name: 'Confirmar presença' }).click();
   await expect(page).toHaveURL(/\/confirmar-presenca$/);
-  await expect(page).toHaveTitle('Confirmar presença · Vamos nos casar');
+  await expect(page).toHaveTitle(`Confirmar presença · ${siteTitleFor()}`);
   // A confirmação de presença (#5) não tem link de volta; volta pelo histórico.
   await page.goBack();
-  await expect(page).toHaveTitle('Vamos nos casar · 13 de fevereiro de 2027');
+  await expect(page).toHaveTitle(siteTitleFor());
 
   await page.getByRole('link', { name: 'Lista de presentes' }).click();
   await expect(page).toHaveURL(/\/lista-de-presentes$/);
+});
+
+test('mostra os nomes definitivos do casal e o WhatsApp dos noivos (#15)', async ({ page }) => {
+  test.skip(test.info().project.name !== 'padrao', 'roda só com a configuração de produção');
+  await open(page, 390, '/');
+
+  await expect(page.getByTestId('nomes-do-casal')).toHaveText('Lara e Greg');
+  const whatsapp = page.getByRole('contentinfo').getByRole('link');
+  await expect(whatsapp).toHaveText('Fale com os noivos no WhatsApp');
+  await expect(whatsapp).toHaveAttribute('href', 'https://wa.me/5567999985019');
 });

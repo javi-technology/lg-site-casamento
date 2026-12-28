@@ -29,7 +29,9 @@ describe('rotas da lista de presentes', () => {
     const harness = await navigate('/lista-de-presentes');
 
     expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(GiftListPage);
-    expect(TestBed.inject(Title).getTitle()).toBe('Lista de presentes · Vamos nos casar');
+    expect(TestBed.inject(Title).getTitle()).toBe(
+      'Lista de presentes · Lara e Greg · Vamos nos casar',
+    );
   });
 
   it('/lista-de-presentes/:id/presentear abre a página Presentear com o id da rota', async () => {
@@ -38,7 +40,7 @@ describe('rotas da lista de presentes', () => {
     const page = harness.routeDebugElement?.componentInstance as GiveGiftPage;
     expect(page).toBeInstanceOf(GiveGiftPage);
     expect(page.giftId()).toBe('par-de-tacas');
-    expect(TestBed.inject(Title).getTitle()).toBe('Presentear · Vamos nos casar');
+    expect(TestBed.inject(Title).getTitle()).toBe('Presentear · Lara e Greg · Vamos nos casar');
   });
 
   it('o estado do pagamento nunca vem da URL: parâmetros extras são ignorados', async () => {
