@@ -763,8 +763,16 @@ describe('RsvpPage: como tratamos seus dados', () => {
 
 describe('RsvpPage: lista de presentes atrás da flag (#20)', () => {
   const nextSteps = () => $('nav[aria-label="Próximos passos"]');
-  const ok = (attending: boolean, updated = false) => () =>
-    Promise.resolve({ kind: 'ok' as const, editToken: 't', name: 'Ana Souza', attending, updated });
+  const ok =
+    (attending: boolean, updated = false) =>
+    () =>
+      Promise.resolve({
+        kind: 'ok' as const,
+        editToken: 't',
+        name: 'Ana Souza',
+        attending,
+        updated,
+      });
 
   /** Nada de presentes no DOM (nem escondido) e nenhum contêiner de ações vazio. */
   function expectNoGifts(): void {

@@ -22,7 +22,11 @@ assert.equal(flagOff.status, 200, `/api/site: status ${String(flagOff.status)}`)
 assert.deepEqual(await flagOff.json(), { giftsEnabled: false }, 'flag desligada por padrão');
 for (const path of ['/api/presentes', '/api/config']) {
   const blocked = await fetch(`${base}${path}`);
-  assert.equal(blocked.status, 404, `${path} com a flag desligada: status ${String(blocked.status)}`);
+  assert.equal(
+    blocked.status,
+    404,
+    `${path} com a flag desligada: status ${String(blocked.status)}`,
+  );
 }
 
 // Liga a flag e cadastra um presente direto no emulador do Firestore (owner ignora as regras).

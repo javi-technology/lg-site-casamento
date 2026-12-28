@@ -65,9 +65,7 @@ async function axe(page: Page): Promise<void> {
 /** Espaços da pilha de ações do convite: gaps entre botões e do último botão à borda do cartão. */
 async function homeSpacing(page: Page) {
   return page.locator('main').evaluate((main) => {
-    const buttons = [...main.querySelectorAll('nav a.btn')].map((el) =>
-      el.getBoundingClientRect(),
-    );
+    const buttons = [...main.querySelectorAll('nav a.btn')].map((el) => el.getBoundingClientRect());
     const card = main.getBoundingClientRect();
     const last = buttons[buttons.length - 1];
     return {
