@@ -31,7 +31,10 @@ describe('index.html', () => {
     expect(meta('property="og:url"')).toBe('https://lara-e-greg.web.app/');
     expect(meta('property="og:image:width"')).toBe('1200');
     expect(meta('property="og:image:height"')).toBe('630');
-    expect(meta('property="og:image:alt"')).toBeTruthy();
+    // Descreve a arte como ela fica depois da #15, que a regenera com os nomes do casal.
+    expect(meta('property="og:image:alt"')).toBe(
+      'Lara e Greg. Vamos nos casar. 13 de fevereiro de 2027, 17h30, Andar43.',
+    );
   });
 
   it('a URL do og:image aponta para um arquivo que o build serve na raiz do site', () => {
