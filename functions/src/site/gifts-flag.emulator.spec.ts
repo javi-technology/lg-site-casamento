@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { GIFTS_FLAG_DOC, giftsAvailable, readGiftsFlag } from './gifts-flag';
 
@@ -45,6 +46,14 @@ describe('giftsAvailable', () => {
 
   it('flag ligada com o catálogo gifts vazio conta como desligada (salvaguarda)', async () => {
     await db.doc('config/site').set({ giftsEnabled: true });
+    expect(await giftsAvailable(db)).toBe(false);
+  });
+
+  it('flag ligada com presentes sem order conta como desligada: a lista (orderBy order) viria vazia', async () => {
+    await db.doc('config/site').set({ giftsEnabled: true });
+    await seedGift(db, 'sem-ordem');
+    await db.doc('gifts/sem-ordem').update({ order: FieldValue.delete() });
+
     expect(await giftsAvailable(db)).toBe(false);
   });
 

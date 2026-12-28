@@ -15,11 +15,13 @@ export async function readGiftsFlag(db: Firestore): Promise<boolean> {
 
 /**
  * Lista de presentes liberada em runtime: flag ligada **e** catálogo `gifts` com ao menos um
- * presente. Ligar a flag sem catálogo não expõe uma lista vazia, porque a trava do catálogo
- * (`check-gift-catalog`) só roda no deploy.
+ * presente visível na lista (com `order`). Ligar a flag sem catálogo não expõe uma lista vazia,
+ * porque a trava do catálogo (`check-gift-catalog`) só roda no deploy.
  */
 export async function giftsAvailable(db: Firestore): Promise<boolean> {
   if (!(await readGiftsFlag(db))) return false;
-  const catalog = await db.collection('gifts').limit(1).get();
+  // Mesma consulta base de listGifts (orderBy('order')): presente sem `order` não entra na lista,
+  // então também não conta aqui.
+  const catalog = await db.collection('gifts').orderBy('order').limit(1).get();
   return !catalog.empty;
 }

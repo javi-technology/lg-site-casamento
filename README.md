@@ -562,9 +562,9 @@ Documento ausente, campo ausente ou qualquer valor diferente do booleano `true` 
 | Webhook do Mercado Pago                                                                                               | continua conferindo o `x-signature` e processando o que já existe                                                                                           | normal                                       |
 | `check-gift-catalog` (deploy)                                                                                         | passa sem exigir `gifts`, com a mensagem "Lista de presentes desligada"                                                                                     | exige o catálogo real e válido               |
 
-- **Salvaguarda:** flag ligada com a coleção `gifts` vazia conta como **desligada** em runtime
-  (site e api). Ligar a flag por engano antes do cadastro não expõe uma lista vazia, já que a trava
-  do catálogo só roda no deploy.
+- **Salvaguarda:** flag ligada com a coleção `gifts` vazia (ou sem nenhum presente com `order`, que
+  some da lista) conta como **desligada** em runtime (site e api). Ligar a flag por engano antes do
+  cadastro não expõe uma lista vazia, já que a trava do catálogo só roda no deploy.
 - **Webhook com a flag desligada:** processa normalmente. Desligar a lista não pode perder pagamento:
   um Pix pago ou um cartão aprovado depois de desligar ainda baixa a cota (ou é estornado, como na
   #6). A `expireGiftReservations` também continua liberando reservas vencidas.
