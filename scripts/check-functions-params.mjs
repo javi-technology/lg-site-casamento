@@ -7,6 +7,7 @@
 // Uso: node scripts/check-functions-params.mjs [raiz do repositório]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import console from 'node:console';
+import { isIP } from 'node:net';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
@@ -37,7 +38,9 @@ const params = new Map(
     m[1],
   ]),
 );
-const secrets = new Set([...code.matchAll(/defineSecret\(\s*['"](\w+)['"]/g)].map((m) => m[1]));
+const secrets = new Set(
+  [...code.matchAll(/define(?:Json)?Secret\(\s*['"](\w+)['"]/g)].map((m) => m[1]),
+);
 
 const SECRET_NAME = /SECRET|TOKEN|PASSWORD|PRIVATE|CREDENTIAL|HMAC|(^|_)KEY(_|$)/;
 
@@ -51,6 +54,29 @@ function looksLikeToken(value) {
   return (value.match(/[A-Za-z0-9+_=-]{24,}/g) ?? []).some(
     (run) => /[0-9]/.test(run) && /[A-Za-z]/.test(run),
   );
+}
+
+/** URL https absoluta, sem espaço, credenciais, query ou hash, com host de domínio (não IP) e caminho só com caracteres seguros. */
+function validHttpsUrl(value) {
+  if (/\s/.test(value)) return false;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  if (url.username || url.password || url.search || url.hash) return false;
+  if (value.includes('@') || value.includes('?') || value.includes('#')) return false;
+  const host = url.hostname;
+  if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) return false;
+  if (!host.includes('.') || host.includes('..') || host.startsWith('.') || host.endsWith('.')) {
+    return false;
+  }
+  if (!/^[a-z0-9.-]+$/.test(host)) return false;
+  // Sem lixo no caminho: só caracteres seguros, e o original igual ao normalizado pelo URL.
+  if (!/^\/[A-Za-z0-9._~/-]*$/.test(url.pathname)) return false;
+  return url.href === value || url.href === `${value}/`;
 }
 
 function validFor(type, value) {
@@ -85,7 +111,13 @@ if (!existsSync(envPath)) {
       problems.push(`${ENV_FILE}: linha sem NOME=valor.`);
       continue;
     }
-    env.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
+    const key = line.slice(0, eq).trim();
+    // O Firebase CLI usa a primeira ocorrência: uma segunda esconderia um valor inválido.
+    if (env.has(key)) {
+      problems.push(`${ENV_FILE}: ${key} duplicado.`);
+      continue;
+    }
+    env.set(key, line.slice(eq + 1).trim());
   }
 }
 
@@ -106,7 +138,7 @@ if (existsSync(envPath)) {
       problems.push(`${ENV_FILE}: ${name} sem valor (o deploy sem interação falharia).`);
     } else if (!validFor(type, value)) {
       problems.push(`${ENV_FILE}: ${name} inválido para define${type}.`);
-    } else if (/URL$/.test(name) && !/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(value)) {
+    } else if (/URL$/.test(name) && !validHttpsUrl(value)) {
       problems.push(`${ENV_FILE}: ${name} precisa ser URL https absoluta.`);
     }
   }

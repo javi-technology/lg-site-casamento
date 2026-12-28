@@ -294,9 +294,10 @@ DONOR_MESSAGE_ENABLED=false
 
 `scripts/check-functions-params.mjs` lê os parâmetros declarados em `functions/src` (fora dos
 testes) e falha, sem imprimir valores, se algum não tiver valor válido no arquivo (booleano só
-`true` ou `false`; URL só `https` absoluta), se o arquivo tiver chave não declarada, nome de segredo
-(os quatro de `defineSecret` ou nomes com `SECRET`, `TOKEN`, `KEY`, `PASSWORD`...) ou valor com cara
-de token. Ela roda no workflow Deploy logo depois do `npm ci`, antes de autenticar, e também pelo
+`true` ou `false`; URL só `https` absoluta com host de domínio, sem IP, espaço, credenciais, query,
+hash ou caracteres estranhos no caminho), se uma chave aparecer duas vezes (o Firebase CLI usa a
+primeira), se o arquivo tiver chave não declarada, nome de segredo (os de `defineSecret` e
+`defineJsonSecret` ou nomes com `SECRET`, `TOKEN`, `KEY`, `PASSWORD`...) ou valor com cara de token. Ela roda no workflow Deploy logo depois do `npm ci`, antes de autenticar, e também pelo
 `npm test` (`functions/src/functions-params.spec.ts`), então o CI de PR já barra o erro.
 
 Nos emuladores (projeto `demo-lg-site-casamento`), esse arquivo não é lido: valem os `default` do
