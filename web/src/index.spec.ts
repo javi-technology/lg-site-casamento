@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { siteConfig } from './app/site-config';
+import { siteTitle } from './app/site-title';
 
 describe('index.html', () => {
   const html = readFileSync(resolve(process.cwd(), 'src/index.html'), 'utf8');
@@ -11,7 +13,12 @@ describe('index.html', () => {
 
   it('declara o idioma pt-BR e o título do convite', () => {
     expect(doc.documentElement.lang).toBe('pt-BR');
-    expect(doc.title).toBe('Vamos nos casar · 13 de fevereiro de 2027');
+    expect(doc.title).toBe('Lara e Greg · Vamos nos casar');
+  });
+
+  it('usa no <title> e no og:title o mesmo título que o Angular monta do site-config (#15)', () => {
+    expect(doc.title).toBe(siteTitle(siteConfig.coupleNames));
+    expect(meta('property="og:title"')).toBe(siteTitle(siteConfig.coupleNames));
   });
 
   it('pede aos buscadores para não indexar o convite', () => {
@@ -19,7 +26,7 @@ describe('index.html', () => {
   });
 
   it('traz os metadados de compartilhamento', () => {
-    expect(meta('property="og:title"')).toBe('Vamos nos casar');
+    expect(meta('property="og:title"')).toBe('Lara e Greg · Vamos nos casar');
     expect(meta('property="og:description"')).toBe('13 de fevereiro de 2027, 17h30, Andar43');
     expect(meta('property="og:type"')).toBe('website');
     expect(meta('property="og:locale"')).toBe('pt_BR');

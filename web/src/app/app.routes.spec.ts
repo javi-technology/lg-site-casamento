@@ -22,14 +22,16 @@ describe('rotas', () => {
     const { harness } = await navigate('/');
 
     expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(HomePage);
-    expect(TestBed.inject(Title).getTitle()).toBe('Vamos nos casar · 13 de fevereiro de 2027');
+    expect(TestBed.inject(Title).getTitle()).toBe('Lara e Greg · Vamos nos casar');
   });
 
   it('/confirmar-presenca mostra a confirmação de presença (#5)', async () => {
     const { harness } = await navigate('/confirmar-presenca');
 
     expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(RsvpPage);
-    expect(TestBed.inject(Title).getTitle()).toBe('Confirmar presença · Vamos nos casar');
+    expect(TestBed.inject(Title).getTitle()).toBe(
+      'Confirmar presença · Lara e Greg · Vamos nos casar',
+    );
   });
 
   it('endereços desconhecidos voltam ao convite', async () => {
