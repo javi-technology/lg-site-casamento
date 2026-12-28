@@ -29,7 +29,7 @@ async function watchGifts(page: Page): Promise<void> {
       // preenche textos e blocos @if na mesma passagem, antes de pintar).
       if (!w.firstRender && (document.querySelector('main h1')?.textContent ?? '').trim()) {
         w.firstRender = [...document.querySelectorAll('main a.btn')].map((a) =>
-          (a.textContent ?? '').trim(),
+          a.textContent.trim(),
         );
       }
     }).observe(document, { childList: true, subtree: true, characterData: true });

@@ -373,18 +373,17 @@ describe('flag da lista de presentes (issue #20)', () => {
       await db.doc('config/site').delete();
     });
 
-    it.each(giftRoutes.map((init) => [`${init.method ?? 'GET'} ${init.path}`, init] as const))(
-      'recusa %s com o mesmo 404 genérico de rota desconhecida',
-      async (_rota, init) => {
-        const out = await call(init);
-        const unknown = await call({ path: '/api/nada' });
+    it.each(
+      giftRoutes.map((init) => [`${init.method ?? 'GET'} ${init.path ?? ''}`, init] as const),
+    )('recusa %s com o mesmo 404 genérico de rota desconhecida', async (_rota, init) => {
+      const out = await call(init);
+      const unknown = await call({ path: '/api/nada' });
 
-        expect(out.statusCode).toBe(404);
-        expect(out.body).toEqual({ error: 'not_found' });
-        expect(out.body).toEqual(unknown.body);
-        expect(out.headers['cache-control']).toBe('no-store');
-      },
-    );
+      expect(out.statusCode).toBe(404);
+      expect(out.body).toEqual({ error: 'not_found' });
+      expect(out.body).toEqual(unknown.body);
+      expect(out.headers['cache-control']).toBe('no-store');
+    });
 
     it('não cria reserva nem pagamento', async () => {
       await call(reservation());

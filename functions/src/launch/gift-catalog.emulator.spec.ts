@@ -85,7 +85,7 @@ describe('readGiftCatalogGate (flag da issue #20)', () => {
 });
 
 describe('scripts/check-gift-catalog.ts', () => {
-  it('com a flag desligada sai com 0 sem exigir o catálogo e diz isso claramente', async () => {
+  it('com a flag desligada sai com 0 sem exigir o catálogo e diz isso claramente', () => {
     const result = runScript();
     expect(result.signal).toBeNull();
     expect(result.output).toContain('desligada');
