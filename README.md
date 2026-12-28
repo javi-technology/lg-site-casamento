@@ -97,8 +97,10 @@ de layout e os prints. Ele não entra no build de produção.
 
 Os metadados (`og:*`, `robots: noindex`) ficam em `web/src/index.html`. A imagem
 `web/public/og-image.png` é estática; se o texto ou a paleta mudarem, gere de novo com
-`npm run og-image -w web`. Antes de publicar, troque `og:image` pela URL absoluta do domínio final
-(alguns apps de mensagem ignoram caminho relativo).
+`npm run og-image -w web`. O `og:image` usa a URL absoluta do domínio final,
+`https://lara-e-greg.web.app/og-image.png` (alguns apps de mensagem ignoram caminho relativo), e o
+`og:url` aponta para `https://lara-e-greg.web.app/`. O build copia `web/public/` para a raiz do
+site, e um teste confere que a URL do `og:image` corresponde a um arquivo de `web/public/`.
 
 ## Teste de layout
 
@@ -300,7 +302,7 @@ As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive
 (`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
 placeholder, nenhum deploy passa.
 
-Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode
+Hoje a trava falha de propósito: faltam nomes e WhatsApp (o `og:image` já usa o domínio final). Rode
 localmente com `node scripts/check-launch-ready.mjs` (depois do `npm install`).
 
 ### Autenticação: Workload Identity Federation
@@ -429,8 +431,7 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    Só daria com um balanceador externo próprio na frente, o que troca o Hosting como borda. O
    ingress fica `all`; a proteção da URL direta de `rsvp` e `api` é o App Check.
 
-8. **Placeholders**: nomes do casal e WhatsApp em `site-config.ts`, `og:image` absoluto do domínio
-   final em `index.html` e o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
+8. **Placeholders**: nomes do casal e WhatsApp em `site-config.ts` e o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
    A trava acima precisa passar.
 
 9. **Primeiro deploy**: Actions → Deploy → Run workflow (`only: tudo`), aprovar no Environment e
