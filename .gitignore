@@ -17,6 +17,8 @@ firebase-export-*/
 .env
 .env.*
 !.env.example
+# Parâmetros não secretos do projeto real (#22); a trava check-functions-params.mjs barra segredo.
+!/functions/.env.lg-site-casamento
 *.pem
 sa.json
 service-account*.json

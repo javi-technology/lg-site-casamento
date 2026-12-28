@@ -55,6 +55,12 @@ jobs:
       - name: Trava de placeholders (nomes, WhatsApp, og:image e telas #5 e #6)
         run: node scripts/check-launch-ready.mjs
 
+      # Sem dependências nem rede: todo param das Functions (defineString, defineBoolean...) tem
+      # valor em functions/.env.lg-site-casamento, sem segredo. Sem isso, o deploy sem interação
+      # falharia no meio.
+      - name: Trava dos parâmetros das Functions
+        run: node scripts/check-functions-params.mjs
+
       - name: Formatação
         run: npm run format:check
 
