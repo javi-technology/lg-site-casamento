@@ -526,12 +526,12 @@ O navegador guarda só a chave da reserva (UUID) no `localStorage`; o estado vem
 
 ### Dados no Firestore
 
-| Coleção        | Conteúdo                                                                                            | Leitura pelo cliente |
-| -------------- | --------------------------------------------------------------------------------------------------- | -------------------- |
-| `gifts`        | `name`, `imageUrl`, `priceCents`, `quantityTotal`, `quantityRemaining`, `quantityReserved`, `order` | pública (só leitura) |
-| `reservations` | reserva, status do pagamento, id do pagamento                                                       | nenhuma              |
-| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console)                        | nenhuma              |
-| `refunds`      | estornos automáticos                                                                                | nenhuma              |
+| Coleção        | Conteúdo                                                                                            | Leitura pelo cliente                    |
+| -------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `gifts`        | `name`, `imageUrl`, `priceCents`, `quantityTotal`, `quantityRemaining`, `quantityReserved`, `order` | nenhuma (só pela api, `/api/presentes`) |
+| `reservations` | reserva, status do pagamento, id do pagamento                                                       | nenhuma                                 |
+| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console)                        | nenhuma                                 |
+| `refunds`      | estornos automáticos                                                                                | nenhuma                                 |
 
 O CPF pedido pelo Mercado Pago vai direto para ele e não é gravado. Os logs só têm ids e status.
 
@@ -574,9 +574,10 @@ Documento ausente, campo ausente ou qualquer valor diferente do booleano `true` 
   desligada, nunca como ligada. A resposta tem `Cache-Control: public, max-age=0, s-maxage=60`:
   a CDN do Hosting guarda até 60 s, então ligar ou desligar leva **até 1 minuto** para aparecer no
   site (a api bloqueia ou libera as rotas de presentes na hora).
-- **Regras do Firestore:** leitura pública só de `config/site` e só enquanto o documento tiver
-  apenas o campo `giftsEnabled`; a coleção `config` não pode ser listada e nenhum cliente escreve.
-  Quem liga é o Vinicius, pelo console do Firebase ou pelo Admin SDK.
+- **Regras do Firestore:** `config` e `gifts` ficam fechados a clientes (nem leitura, nem escrita),
+  com a flag ligada ou desligada. O site lê a flag só por `/api/site` e o catálogo só por
+  `/api/presentes`, com o Admin SDK, que aplica a flag; presentes ainda em cadastro nunca vazam
+  pela API do Firestore. Quem liga é o Vinicius, pelo console do Firebase ou pelo Admin SDK.
 
 **Procedimento seguro de ativação** (mudança de produção, só com autorização do Vinicius):
 
@@ -587,8 +588,8 @@ Documento ausente, campo ausente ou qualquer valor diferente do booleano `true` 
    `node functions/scripts/check-gift-catalog.ts lg-site-casamento --exigir`. O `--exigir` confere
    o catálogo mesmo com a flag desligada; precisa terminar com "pronto para publicar".
 3. **Ligar** a flag: no console do Firebase, Firestore → coleção `config` → documento `site` (crie
-   se não existir) → campo `giftsEnabled`, tipo **boolean**, valor `true`. Não acrescente outros
-   campos ao documento: as regras só liberam a leitura dele com a flag sozinha.
+   se não existir) → campo `giftsEnabled`, tipo **boolean**, valor `true` (o texto `"true"` não
+   liga).
 4. **Verificar** depois de até 1 minuto: `https://lara-e-greg.web.app/api/site` responde
    `{"giftsEnabled":true}`; o convite e a confirmação de presença mostram os botões da lista;
    `/lista-de-presentes` abre a lista real. Se algo estiver errado, volte `giftsEnabled` para
