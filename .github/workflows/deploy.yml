@@ -1,0 +1,117 @@
+name: Deploy
+
+# Publicação no projeto real lg-site-casamento (site de Hosting lara-e-greg): Hosting, regras e
+# índices do Firestore e as Functions rsvp, purgeRsvp, health, api, mercadoPagoWebhook e
+# expireGiftReservations (os jobs do Cloud Scheduler saem do deploy). Só manual, pela aba
+# Actions: merge ou push na main nunca publicam. O job usa o Environment `production`, onde dá para
+# exigir aprovação antes de rodar. Antes do primeiro deploy, siga o checklist "Publicação" do README.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'O que publicar (tudo = Hosting, regras e índices do Firestore e Functions)'
+        type: choice
+        default: tudo
+        options:
+          - tudo
+          - hosting
+          - firestore:rules
+          - firestore:indexes
+          - functions
+
+# Nenhuma permissão no nível do workflow; o job pede só o que usa.
+permissions: {}
+
+# Um deploy por vez. Um segundo disparo espera o primeiro terminar, sem cancelá-lo no meio.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verificar e publicar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      # Token OIDC para o Workload Identity Federation (sem chave de conta de serviço).
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      # Logo depois da instalação (a trava lê o TypeScript pelo pacote typescript), para falhar
+      # rápido: o site não vai ao ar com placeholders.
+      - name: Trava de placeholders (nomes, WhatsApp, og:image e telas #5 e #6)
+        run: node scripts/check-launch-ready.mjs
+
+      - name: Formatação
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tipos
+        run: npm run typecheck
+
+      - name: Testes
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Autenticar no Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      # Só leitura: confere que cada segredo de defineSecret (functions/src/index.ts) tem uma versão
+      # ativa no Secret Manager, sem ler o valor. Sem eles, o deploy das Functions falharia no meio.
+      - name: Conferir os segredos das Functions no Secret Manager
+        env:
+          SECRETS: >-
+            RSVP_IP_HMAC_KEY
+            MERCADO_PAGO_ACCESS_TOKEN
+            MERCADO_PAGO_PUBLIC_KEY
+            MERCADO_PAGO_WEBHOOK_SECRET
+        run: |
+          for secret in $SECRETS; do
+            state=$(gcloud secrets versions describe latest --secret="$secret" \
+              --project lg-site-casamento --format='value(state)')
+            if [ "$state" != "ENABLED" ]; then
+              echo "::error::Segredo $secret sem versão ativa no Secret Manager."
+              exit 1
+            fi
+          done
+
+      # Só leitura: a lista de presentes (#6) não vai ao ar vazia nem com os presentes de exemplo.
+      - name: Conferir o catálogo real de presentes no Firestore
+        run: node functions/scripts/check-gift-catalog.ts lg-site-casamento
+
+      - name: Publicar no Firebase
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          case "$ONLY" in
+            tudo|hosting|firestore:rules|firestore:indexes|functions) ;;
+            *)
+              echo "::error::Valor de only não permitido."
+              exit 1
+              ;;
+          esac
+          if [ "$ONLY" = "tudo" ]; then
+            npx firebase deploy --project lg-site-casamento --non-interactive
+          else
+            npx firebase deploy --project lg-site-casamento --non-interactive --only "$ONLY"
+          fi

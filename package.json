@@ -16,12 +16,12 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "emulators": "node scripts/ensure-secret-local.mjs && npm run build && firebase emulators:start",
+    "emulators": "node scripts/ensure-secret-local.mjs && npm run build && firebase emulators:start --project demo-lg-site-casamento",
     "audit:prod": "npm audit --omit=dev --audit-level=moderate",
     "audit:all": "npm audit --audit-level=high",
     "audit:check": "npm run audit:prod && npm run audit:all",
-    "test:emulator": "firebase emulators:exec --only firestore \"npm run test:emulator:run -w functions\"",
-    "emulators:smoke": "node scripts/ensure-secret-local.mjs && npm run build && firebase emulators:exec --only functions,firestore,hosting \"node scripts/smoke-rsvp.mjs && node scripts/smoke-presentes.mjs\""
+    "test:emulator": "firebase emulators:exec --project demo-lg-site-casamento --only firestore \"npm run test:emulator:run -w functions\"",
+    "emulators:smoke": "node scripts/ensure-secret-local.mjs && npm run build && firebase emulators:exec --project demo-lg-site-casamento --only functions,firestore,hosting \"node scripts/smoke-rsvp.mjs && node scripts/smoke-presentes.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

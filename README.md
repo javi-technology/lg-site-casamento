@@ -33,10 +33,11 @@ função `health`.
 ├── functions/              # Cloud Functions (workspace npm "functions")
 │   └── src/                # index.ts publica as funções; health.ts e testes *.spec.ts
 ├── firebase.json           # Hosting, Functions, Firestore e portas dos emuladores
-├── .firebaserc             # projeto Firebase (hoje o demo, ver abaixo)
+├── .firebaserc             # projeto Firebase real (lg-site-casamento), ver abaixo
 ├── firestore.rules         # nega toda leitura e escrita do cliente
 ├── firestore.indexes.json  # índices (vazio)
-└── .github/workflows/ci.yml  # CI de PR, sem deploy
+├── scripts/check-launch-ready.mjs  # trava anti-placeholder do deploy
+└── .github/workflows/      # ci.yml e e2e.yml (PR, sem deploy); deploy.yml (manual)
 ```
 
 ## Pré-requisitos
@@ -191,8 +192,9 @@ openssl rand -base64 32 | firebase functions:secrets:set RSVP_IP_HMAC_KEY --data
 ```
 
 A URL direta da função (`cloudfunctions.net` / `run.app`) aceita um `Fastly-Client-IP` forjado,
-porque não passa pela borda do Hosting. No deploy, restrinja o ingress da função (só tráfego do
-Hosting/balanceador) ou exija App Check; até lá, o limite só é confiável pelo caminho do Hosting.
+porque não passa pela borda do Hosting. Restringir o ingress não resolve sem quebrar o rewrite do
+Hosting, e o App Check ainda depende de configuração de produção (ver "Publicação"); até lá, o
+limite só é confiável pelo caminho do Hosting.
 
 ### Como os noivos consultam as respostas
 
@@ -221,24 +223,227 @@ const [responses, documents] = await Promise.all([
 
 ## Projeto Firebase
 
-Ainda não há projeto Firebase real. O `.firebaserc` aponta para `demo-lg-site-casamento`: projetos
-com prefixo `demo-` só funcionam nos emuladores e nunca acessam recursos reais.
+| O quê               | Valor                                                                 |
+| ------------------- | --------------------------------------------------------------------- |
+| Projeto real        | `lg-site-casamento` (padrão em `.firebaserc`)                         |
+| Site do Hosting     | `lara-e-greg` (`hosting.site` em `firebase.json`)                     |
+| Functions           | `us-central1` (em `functions/src/index.ts`)                           |
+| Firestore           | banco `(default)`, Native, `nam5`                                     |
+| Projeto de dev/test | `demo-lg-site-casamento` (só emuladores, nunca acessa recursos reais) |
 
-Antes do primeiro deploy (que depende de autorização do Vinicius):
+O padrão do `.firebaserc` é o projeto real, mas nada local publica nem lê esse projeto: os scripts
+`emulators`, `test:emulator` e `emulators:smoke` passam `--project demo-lg-site-casamento`
+explícito, os testes no emulador usam o mesmo ID, e nenhum script do npm faz deploy
+(`functions/src/deploy-config.spec.ts` garante isso). Ao rodar o `firebase` à mão, passe sempre
+`--project`. Nenhum segredo ou credencial fica no repositório; os segredos ficam no Secret Manager.
 
-1. Troque `demo-lg-site-casamento` pelo ID real em `.firebaserc` (`projects.default`).
-2. Se o Hosting usar um site com nome diferente do projeto, adicione `"site"` em `hosting` no
-   `firebase.json`.
-3. Confira a região das Functions (`us-central1`, em `functions/src/index.ts`) e a localização do
-   Firestore.
+## Publicação
 
-Nenhum segredo ou credencial fica no repositório; segredos futuros vão para o Secret Manager.
+O deploy só acontece pelo workflow **Deploy** (`.github/workflows/deploy.yml`), disparado à mão em
+Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O job:
+
+1. instala as dependências e roda a trava anti-placeholder (`node scripts/check-launch-ready.mjs`);
+2. roda formatação, lint, tipos, testes e build;
+3. autentica no Google Cloud por Workload Identity Federation;
+4. confere, só lendo, que cada segredo das Functions tem versão ativa no Secret Manager
+   (`RSVP_IP_HMAC_KEY`, `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY`,
+   `MERCADO_PAGO_WEBHOOK_SECRET`) e que o catálogo de presentes no Firestore é real
+   (`node functions/scripts/check-gift-catalog.ts lg-site-casamento`);
+5. roda `firebase deploy --project lg-site-casamento --non-interactive`, com `--only` escolhido no
+   input `only` (`tudo`, o padrão, ou `hosting`, `firestore:rules`, `firestore:indexes`,
+   `functions`).
+
+O deploy completo publica o Hosting (`lara-e-greg`), as regras e os índices do Firestore e as
+Functions `health`, `rsvp`, `purgeRsvp`, `api`, `mercadoPagoWebhook` e `expireGiftReservations`. Os
+jobs do Cloud Scheduler de `purgeRsvp` (diário, 00h05 de São Paulo) e `expireGiftReservations` (a
+cada minuto) são criados pelo próprio `firebase deploy`, que também vincula os segredos de
+`defineSecret` às funções que os usam.
+
+Ele usa o Environment `production` (dá para exigir aprovação) e um grupo de concorrência, então dois
+deploys nunca rodam juntos. As actions são fixadas por SHA.
+
+### Trava anti-placeholder
+
+`scripts/check-launch-ready.mjs` falha o deploy (sem imprimir os valores) se:
+
+- `coupleNames` ou `whatsappNumber` do objeto de `export const siteConfig` em
+  `web/src/app/site-config.ts` estiverem vazios, não forem texto literal, forem iguais ao exemplo
+  fictício (os nomes sem diferença de caixa nem de espaços) ou, no WhatsApp, não tiverem DDI 55 +
+  DDD + número;
+- o `og:image` em `web/src/index.html` não for exatamente uma meta (fora de comentários HTML,
+  atributos em qualquer ordem, aspas simples ou duplas) com URL `https` absoluta de domínio real:
+  relativo, endereço IP (v4 ou v6), host sem ponto, `example.com`, `localhost` ou host com `demo-`
+  falham;
+- `/confirmar-presenca` (#5) ou `/lista-de-presentes` (#6) em `export const routes` ainda usarem a
+  página "Em breve" (`component` ou `loadComponent`), ou não tiverem componente legível.
+
+`site-config.ts` e `app.routes.ts` são lidos pelo AST do TypeScript (pacote `typescript`, por isso
+a trava roda depois do `npm ci`): comentários e outros objetos do arquivo ficam de fora. A leitura
+usa lista de permissão estrita e falha fechado em qualquer outra forma:
+
+- `siteConfig` e cada rota só com propriedades `nome: valor` (sem spread, shorthand, propriedade
+  computada, método, getter ou setter), e o array `routes` só com objetos `{ ... }`;
+- `component` só como identificador;
+- `loadComponent` só como `() => import('<caminho>')` ou
+  `() => import('<caminho>').then((m) => m.<Tela>)` (a função do `then` pode ter um bloco com um
+  único `return m.<Tela>`), sem `ComingSoonPage` nem `coming-soon` no caminho ou no nome.
+
+O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
+(`functions/src/launch/gift-catalog.ts`): falha se `gifts` estiver vazio, tiver presentes de
+exemplo (`example: true`, "(exemplo)" no nome ou imagem em `/presentes-exemplo/`) ou itens
+incompletos: `name` e `imageUrl` preenchidos, `priceCents` e `quantityTotal` inteiros positivos,
+`order` numérico (sem ele o presente some da lista), `quantityRemaining` inteiro entre 0 e
+`quantityTotal` e `quantityReserved` inteiro entre 0 e `quantityRemaining` (esgotado vale). As
+mensagens citam só o id do documento.
+
+As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive os parciais
+(`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
+placeholder, nenhum deploy passa.
+
+Hoje a trava falha de propósito: faltam nomes, WhatsApp e `og:image` do domínio final. Rode
+localmente com `node scripts/check-launch-ready.mjs` (depois do `npm install`).
+
+### Autenticação: Workload Identity Federation
+
+O GitHub troca o token OIDC do job por uma credencial de curta duração da conta de serviço de
+deploy, sem chave JSON guardada em lugar nenhum. É a opção recomendada pelo Google: não há segredo
+de longa duração para vazar nem rodar, e o provedor aceita só este repositório no Environment
+`production`. O custo é configurar uma vez o pool e o provedor (comandos abaixo). A alternativa, uma
+chave da conta de serviço num secret do GitHub (`credentials_json`), é um passo a menos, mas a
+chave vale até ser revogada e dá acesso de deploy a quem a obtiver.
+
+### Checklist antes do primeiro deploy
+
+Tudo abaixo é mudança de produção e depende de autorização do Vinicius. Nos comandos,
+`PROJECT_NUMBER` é o número do projeto e `deploy-github` é um nome sugerido para a conta de deploy.
+
+1. **APIs** no projeto `lg-site-casamento`:
+
+   ```sh
+   gcloud services enable cloudfunctions.googleapis.com run.googleapis.com \
+     cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com \
+     cloudscheduler.googleapis.com eventarc.googleapis.com pubsub.googleapis.com \
+     iamcredentials.googleapis.com firebaseextensions.googleapis.com \
+     --project lg-site-casamento
+   ```
+
+   (`eventarc`, `pubsub`, `iamcredentials` e `firebaseextensions` são usados pelo deploy das
+   Functions agendadas, pelo WIF e pela checagem de extensões do `firebase deploy`.)
+
+2. **Conta de serviço de deploy** (`deploy-github@lg-site-casamento.iam.gserviceaccount.com`) com
+   os papéis:
+
+   | Papel                                     | Para quê                                                                                      |
+   | ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+   | `roles/firebasehosting.admin`             | publicar o Hosting                                                                            |
+   | `roles/firebaserules.admin`               | publicar as regras do Firestore                                                               |
+   | `roles/datastore.indexAdmin`              | publicar os índices do Firestore                                                              |
+   | `roles/cloudfunctions.admin`              | criar e atualizar as Functions                                                                |
+   | `roles/run.admin`                         | serviço Cloud Run e invoker público das Functions de 2ª geração                               |
+   | `roles/cloudscheduler.admin`              | criar os jobs do `purgeRsvp` e do `expireGiftReservations`                                    |
+   | `roles/secretmanager.viewer`              | o deploy confere se os segredos existem                                                       |
+   | `roles/datastore.viewer`                  | a trava lê o catálogo `gifts` (só leitura)                                                    |
+   | `roles/artifactregistry.admin`            | política de limpeza das imagens das Functions                                                 |
+   | `roles/firebaseextensions.viewer`         | checagem de extensões do `firebase deploy`                                                    |
+   | `roles/serviceusage.serviceUsageConsumer` | o CLI confere as APIs ativas                                                                  |
+   | `roles/iam.serviceAccountUser`            | só na conta de runtime das Functions (`PROJECT_NUMBER-compute@developer.gserviceaccount.com`) |
+
+   Valide a lista no primeiro deploy; se faltar permissão, o erro do CLI cita o papel.
+
+3. **Segredos no Secret Manager** (valores nunca no repositório nem em log):
+
+   ```sh
+   openssl rand -base64 32 | firebase functions:secrets:set RSVP_IP_HMAC_KEY --data-file=- \
+     --project lg-site-casamento
+   ```
+
+   Também os do Mercado Pago (#6), com as credenciais de produção da conta dos noivos:
+   `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY` e `MERCADO_PAGO_WEBHOOK_SECRET` (ver
+   "Configuração do Mercado Pago"). Sem os quatro segredos, o workflow para antes do deploy.
+
+   Dê à conta de runtime (`PROJECT_NUMBER-compute@developer.gserviceaccount.com`)
+   `roles/secretmanager.secretAccessor` em cada um dos quatro antes do deploy, para a conta de deploy
+   não precisar alterar IAM de segredos:
+
+   ```sh
+   for s in RSVP_IP_HMAC_KEY MERCADO_PAGO_ACCESS_TOKEN MERCADO_PAGO_PUBLIC_KEY MERCADO_PAGO_WEBHOOK_SECRET; do
+     gcloud secrets add-iam-policy-binding "$s" --project lg-site-casamento \
+       --member=serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com \
+       --role=roles/secretmanager.secretAccessor
+   done
+   ```
+
+   Os parâmetros `MERCADO_PAGO_WEBHOOK_URL`, `DONOR_NAME_ENABLED` e `DONOR_MESSAGE_ENABLED` usam o
+   padrão no deploy sem interação. Para definir a URL do webhook, versione
+   `functions/.env.lg-site-casamento` com `MERCADO_PAGO_WEBHOOK_URL=<URL da função mercadoPagoWebhook>`
+   (não é segredo) num PR próprio.
+
+4. **Workload Identity Federation** (troque `PROJECT_NUMBER`):
+
+   O repositório foi criado depois de 15/07/2026, então o GitHub emite o `sub` do OIDC no formato
+   imutável, com os ids do dono e do repositório
+   (`repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production`; confira
+   em `gh api repos/javi-technology/lg-site-casamento/actions/oidc/customization/sub`). A condição
+   aceita só esse `sub` (job no Environment `production`) e `ref` igual a `refs/heads/main`; um
+   disparo de outra branch é recusado mesmo que o Environment deixe passar.
+
+   ```sh
+   gcloud iam workload-identity-pools create github --location=global \
+     --project lg-site-casamento
+   gcloud iam workload-identity-pools providers create-oidc lg-site-casamento \
+     --location=global --workload-identity-pool=github --project lg-site-casamento \
+     --issuer-uri=https://token.actions.githubusercontent.com \
+     --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
+     --attribute-condition="assertion.sub == 'repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production' && assertion.ref == 'refs/heads/main'"
+   gcloud iam service-accounts add-iam-policy-binding \
+     deploy-github@lg-site-casamento.iam.gserviceaccount.com --project lg-site-casamento \
+     --role=roles/iam.workloadIdentityUser \
+     --member="principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/repo:javi-technology@222522703/lg-site-casamento@1514202747:environment:production"
+   ```
+
+5. **GitHub**: crie o Environment `production` (Settings → Environments), com o Vinicius como
+   revisor obrigatório e só a branch `main` liberada, e nele as **variáveis** (não são segredos):
+
+   | Variável                         | Valor                                                                                               |
+   | -------------------------------- | --------------------------------------------------------------------------------------------------- |
+   | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/lg-site-casamento` |
+   | `GCP_SERVICE_ACCOUNT`            | `deploy-github@lg-site-casamento.iam.gserviceaccount.com`                                           |
+
+   Nenhum secret do GitHub é necessário.
+
+6. **Firestore**: decidir proteção contra exclusão e PITR (hoje desligados). Sugestão: ligar os
+   dois (`gcloud firestore databases update --database="(default)" --delete-protection --enable-pitr
+--project lg-site-casamento`); o PITR tem custo de armazenamento e guarda 7 dias, o que deve ser
+   considerado junto do descarte de dados pessoais (LGPD).
+
+7. **App Check** das funções `rsvp` e `api` (as duas confiam no `fastly-client-ip` do Hosting para o
+   limite por IP, e a URL direta de cada uma aceita esse cabeçalho forjado): criar uma chave reCAPTCHA Enterprise (tipo Web) para os domínios
+   do site (`lara-e-greg.web.app`, `lara-e-greg.firebaseapp.com` e o domínio final), registrar o app
+   web no Firebase e ligar o App Check com o provedor reCAPTCHA Enterprise. Depois disso, em código
+   (issue própria): o site passa a enviar o token no cabeçalho `X-Firebase-AppCheck`, e as duas
+   funções conferem com `getAppCheck().verifyToken()` (o `onRequest` não tem `enforceAppCheck`, que é só do
+   `onCall`).
+
+   **Ingress:** restringir a `internal-and-cloud-load-balancing` não é viável com rewrites do
+   Hosting: o Hosting não é um balanceador do projeto, então o rewrite deixaria de chegar à função.
+   Só daria com um balanceador externo próprio na frente, o que troca o Hosting como borda. O
+   ingress fica `all`; a proteção da URL direta de `rsvp` e `api` é o App Check.
+
+8. **Placeholders**: nomes do casal e WhatsApp em `site-config.ts`, `og:image` absoluto do domínio
+   final em `index.html` e o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
+   A trava acima precisa passar.
+
+9. **Primeiro deploy**: Actions → Deploy → Run workflow (`only: tudo`), aprovar no Environment e
+   conferir Hosting, regras, índices, Functions e os jobs do Cloud Scheduler. Se o CLI pedir uma
+   política de limpeza do Artifact Registry, rode uma vez
+   `firebase functions:artifacts:setpolicy --project lg-site-casamento`.
 
 ## CI
 
 `.github/workflows/ci.yml` roda em todo PR dois jobs em paralelo: um com `format:check`, `lint`,
 `typecheck`, testes e build, e outro com a auditoria de dependências. `.github/workflows/e2e.yml` roda o teste de layout no
-Chromium. Não há deploy automático.
+Chromium. Não há deploy automático: a publicação é manual, por `.github/workflows/deploy.yml` (ver
+"Publicação").
 
 ### Auditoria de dependências
 
@@ -369,7 +574,7 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 - Cadastrar o catálogo real em `gifts` (fotos em `web/public` ou URLs).
 - Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
   página Presentear (há um `TODO(#6)` em `give-gift.html`).
-- Publicar os índices de `firestore.indexes.json` (`firebase deploy --only firestore:indexes`).
+- Publicar os índices de `firestore.indexes.json` pelo workflow Deploy (`only: firestore:indexes`).
 - Testar um pagamento real em sandbox com as credenciais de teste antes de abrir aos convidados,
   num celular: conferir no Brick real a área de toque, o foco visível e o contraste dos rádios e
   campos (o tema em `payment-brick.ts` não controla a área de toque).
