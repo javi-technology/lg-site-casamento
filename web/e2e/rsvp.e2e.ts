@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type Route, test } from '@playwright/test';
+import { mockGiftsFlag } from './support/flag';
 
 // Teste de layout da confirmação de presença (#5) em Chromium, com a API simulada por page.route
 // e o relógio fixo (antes do prazo, salvo no estado de prazo encerrado). Roda no projeto
@@ -159,8 +160,10 @@ async function goTo(page: Page, width: number, state: State): Promise<void> {
   }
 }
 
-test.beforeEach(() => {
+test.beforeEach(async ({ page }) => {
   test.skip(test.info().project.name !== 'exemplo', 'roda só com a configuração de exemplo');
+  // Lista de presentes ligada (#20); o caso desligado fica em flag-presentes.e2e.ts.
+  await mockGiftsFlag(page, true);
 });
 
 for (const { width, label } of WIDTHS) {

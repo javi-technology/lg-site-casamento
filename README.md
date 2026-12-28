@@ -261,8 +261,8 @@ Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O j
 3. autentica no Google Cloud por Workload Identity Federation;
 4. confere, só lendo, que cada segredo das Functions tem versão ativa no Secret Manager
    (`RSVP_IP_HMAC_KEY`, `MERCADO_PAGO_ACCESS_TOKEN`, `MERCADO_PAGO_PUBLIC_KEY`,
-   `MERCADO_PAGO_WEBHOOK_SECRET`) e que o catálogo de presentes no Firestore é real
-   (`node functions/scripts/check-gift-catalog.ts lg-site-casamento`);
+   `MERCADO_PAGO_WEBHOOK_SECRET`) e, se a flag da lista de presentes estiver ligada, que o catálogo
+   de presentes no Firestore é real (`check-gift-catalog.ts`; ver "Flag da lista de presentes");
 5. roda `firebase deploy --project lg-site-casamento --non-interactive`, com `--only` escolhido no
    input `only` (`tudo`, o padrão, ou `hosting`, `firestore:rules`, `firestore:indexes`,
    `functions`).
@@ -303,12 +303,17 @@ usa lista de permissão estrita e falha fechado em qualquer outra forma:
   único `return m.<Tela>`), sem `ComingSoonPage` nem `coming-soon` no caminho ou no nome.
 
 O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
-(`functions/src/launch/gift-catalog.ts`): falha se `gifts` estiver vazio, tiver presentes de
+(`functions/src/launch/gift-catalog.ts`). A trava lê primeiro a flag `config/site.giftsEnabled`
+(issue #20): **desligada**, passa com a mensagem "Lista de presentes desligada", porque a lista não
+aparece no site nem aceita reservas; **ligada**, falha se `gifts` estiver vazio, tiver presentes de
 exemplo (`example: true`, "(exemplo)" no nome ou imagem em `/presentes-exemplo/`) ou itens
 incompletos: `name` e `imageUrl` preenchidos, `priceCents` e `quantityTotal` inteiros positivos,
 `order` numérico (sem ele o presente some da lista), `quantityRemaining` inteiro entre 0 e
 `quantityTotal` e `quantityReserved` inteiro entre 0 e `quantityRemaining` (esgotado vale). As
 mensagens citam só o id do documento.
+
+A trava de placeholders (nomes do casal, WhatsApp, `og:image` e telas #5 e #6) não depende da flag:
+continua exigida em todo deploy, com a lista ligada ou desligada.
 
 As duas travas e a conferência dos segredos rodam em **todo** deploy, inclusive os parciais
 (`only: firestore:rules`, `firestore:indexes`, `functions` ou `hosting`): enquanto houver
@@ -446,8 +451,9 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    Só daria com um balanceador externo próprio na frente, o que troca o Hosting como borda. O
    ingress fica `all`; a proteção da URL direta da `api` é o App Check nas rotas do site.
 
-8. **Placeholders**: o catálogo real em `gifts` no Firestore (sem os presentes de exemplo).
-   A trava acima precisa passar.
+8. **Placeholders**: a trava de placeholders precisa passar. O catálogo real em `gifts` só é
+   exigido com a flag da lista de presentes ligada; o site pode ir ao ar com a lista desligada
+   (padrão) e ela é ligada depois, sem novo deploy (ver "Flag da lista de presentes").
 
 9. **Primeiro deploy**: Actions → Deploy → Run workflow (`only: tudo`), aprovar no Environment e
    conferir Hosting, regras, índices, Functions e os jobs do Cloud Scheduler. Se o CLI pedir uma
@@ -520,12 +526,12 @@ O navegador guarda só a chave da reserva (UUID) no `localStorage`; o estado vem
 
 ### Dados no Firestore
 
-| Coleção        | Conteúdo                                                                                            | Leitura pelo cliente |
-| -------------- | --------------------------------------------------------------------------------------------------- | -------------------- |
-| `gifts`        | `name`, `imageUrl`, `priceCents`, `quantityTotal`, `quantityRemaining`, `quantityReserved`, `order` | pública (só leitura) |
-| `reservations` | reserva, status do pagamento, id do pagamento                                                       | nenhuma              |
-| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console)                        | nenhuma              |
-| `refunds`      | estornos automáticos                                                                                | nenhuma              |
+| Coleção        | Conteúdo                                                                                            | Leitura pelo cliente                    |
+| -------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `gifts`        | `name`, `imageUrl`, `priceCents`, `quantityTotal`, `quantityRemaining`, `quantityReserved`, `order` | nenhuma (só pela api, `/api/presentes`) |
+| `reservations` | reserva, status do pagamento, id do pagamento                                                       | nenhuma                                 |
+| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console)                        | nenhuma                                 |
+| `refunds`      | estornos automáticos                                                                                | nenhuma                                 |
 
 O CPF pedido pelo Mercado Pago vai direto para ele e não é gravado. Os logs só têm ids e status.
 
@@ -534,7 +540,66 @@ O CPF pedido pelo Mercado Pago vai direto para ele e não é gravado. Os logs s�
 (`12000` = R$ 120,00). `order` define a posição na lista.
 
 **Seed de exemplo** (só emulador, recusa projeto que não seja `demo-`): com os emuladores no ar,
-`npm run seed:emulator -w functions` grava três presentes marcados "(exemplo)".
+`npm run seed:emulator -w functions` grava três presentes marcados "(exemplo)". Para vê-los no site
+local, ligue também a flag no Emulator UI (documento `config/site`, `giftsEnabled: true`).
+
+### Flag da lista de presentes (issue #20)
+
+A lista de presentes fica atrás de uma flag **desligada por padrão**, para o site ir ao ar antes de
+a lista real estar cadastrada e a lista ser liberada depois **sem código novo nem deploy**.
+
+**Onde fica:** Firestore do projeto, documento `config/site`, campo `giftsEnabled` (booleano).
+Documento ausente, campo ausente ou qualquer valor diferente do booleano `true` (inclusive o texto
+`"true"`) contam como desligado. O código está em `functions/src/site/gifts-flag.ts`.
+
+| Onde                                                                                                                  | Flag desligada (padrão)                                                                                                                                     | Flag ligada                                  |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Convite (#3)                                                                                                          | só "Confirmar presença" (principal) e "Como chegar" (secundário), sem espaço sobrando                                                                       | mais "Lista de presentes"                    |
+| Confirmação de presença (#5)                                                                                          | sem "Ver lista de presentes" em nenhum estado; confirmado ou alterado: "Como chegar" vira o botão principal; recusado e prazo encerrado: sem bloco de ações | como na #5                                   |
+| `/lista-de-presentes` e `/lista-de-presentes/<id>/presentear`                                                         | voltam ao convite sem mensagem, com `replaceUrl` (a URL da lista não fica no histórico); nada da lista é buscado nem aparece                                | lista, reserva, pagamento e comprovante (#6) |
+| `/api/presentes`, `/api/config`, `/api/reservas`, `/api/reservas/status`, `/api/reservas/cancelar`, `/api/pagamentos` | `404 {"error":"not_found"}`, igual a rota desconhecida, sem ler segredo nem gastar o limite por IP                                                          | normais                                      |
+| `/api/site`                                                                                                           | `{"giftsEnabled": false}`                                                                                                                                   | `{"giftsEnabled": true}`                     |
+| Webhook do Mercado Pago                                                                                               | continua conferindo o `x-signature` e processando o que já existe                                                                                           | normal                                       |
+| `check-gift-catalog` (deploy)                                                                                         | passa sem exigir `gifts`, com a mensagem "Lista de presentes desligada"                                                                                     | exige o catálogo real e válido               |
+
+- **Salvaguarda:** flag ligada com a coleção `gifts` vazia (ou sem nenhum presente com `order`, que
+  some da lista) conta como **desligada** em runtime (site e api). Ligar a flag por engano antes do
+  cadastro não expõe uma lista vazia, já que a trava do catálogo só roda no deploy.
+- **Webhook com a flag desligada:** processa normalmente. Desligar a lista não pode perder pagamento:
+  um Pix pago ou um cartão aprovado depois de desligar ainda baixa a cota (ou é estornado, como na
+  #6). A `expireGiftReservations` também continua liberando reservas vencidas.
+- **Como o site lê a flag:** pela api, em `GET /api/site` (o site não usa o SDK do Firestore). A
+  flag é resolvida antes da primeira renderização (`provideAppInitializer`), então os botões nunca
+  entram depois de a tela aparecer. Erro, resposta estranha ou mais de 3 s de espera contam como
+  desligada, nunca como ligada. A resposta tem `Cache-Control: public, max-age=0, s-maxage=60`:
+  a CDN do Hosting guarda até 60 s, então ligar ou desligar leva **até 1 minuto** para aparecer no
+  site (a api bloqueia ou libera as rotas de presentes na hora).
+- **Regras do Firestore:** `config` e `gifts` ficam fechados a clientes (nem leitura, nem escrita),
+  com a flag ligada ou desligada. O site lê a flag só por `/api/site` e o catálogo só por
+  `/api/presentes`, com o Admin SDK, que aplica a flag; presentes ainda em cadastro nunca vazam
+  pela API do Firestore. Quem liga é o Vinicius, pelo console do Firebase ou pelo Admin SDK.
+
+**Procedimento seguro de ativação** (mudança de produção, só com autorização do Vinicius):
+
+1. **Cadastrar** os presentes reais em `gifts` (ver "Catálogo real" acima), com a flag ainda
+   desligada. Nada aparece no site enquanto isso.
+2. **Conferir** o catálogo, só leitura, com credenciais que leiam o Firestore do projeto
+   (`roles/datastore.viewer`; por exemplo `gcloud auth application-default login`):
+   `node functions/scripts/check-gift-catalog.ts lg-site-casamento --exigir`. O `--exigir` confere
+   o catálogo mesmo com a flag desligada; precisa terminar com "pronto para publicar".
+3. **Ligar** a flag: no console do Firebase, Firestore → coleção `config` → documento `site` (crie
+   se não existir) → campo `giftsEnabled`, tipo **boolean**, valor `true` (o texto `"true"` não
+   liga).
+4. **Verificar** depois de até 1 minuto: `https://lara-e-greg.web.app/api/site` responde
+   `{"giftsEnabled":true}`; o convite e a confirmação de presença mostram os botões da lista;
+   `/lista-de-presentes` abre a lista real. Se algo estiver errado, volte `giftsEnabled` para
+   `false`. Daí em diante, todo deploy exige o catálogo real (a trava vê a flag ligada).
+
+**Desligar depois de haver reservas pede decisão de produto antes.** Com a flag desligada, a página
+Presentear volta ao convite e `/api/reservas/status` e `/api/reservas/cancelar` respondem 404: quem
+pagou perde o acesso ao comprovante pelo site, e quem tem Pix pendente não vê mais o QR Code (o
+pagamento em si continua sendo confirmado pelo webhook). Antes de desligar com reservas ativas ou
+pagas, alinhe com os noivos como avisar essas pessoas.
 
 ### Configuração do Mercado Pago
 

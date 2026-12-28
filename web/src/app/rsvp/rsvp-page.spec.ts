@@ -1,6 +1,7 @@
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SITE_CONFIG, type SiteConfig } from '../site-config.model';
+import { provideGiftsFlag } from '../testing';
 import { NOW } from './clock';
 import { RsvpApi, type SessionOutcome, type SubmitOutcome, type SubmitPayload } from './rsvp-api';
 import { RsvpPage } from './rsvp-page';
@@ -62,6 +63,8 @@ interface Setup {
   storage?: Storage;
   api?: FakeApi;
   config?: SiteConfig;
+  /** Flag da lista de presentes (#20); ligada por padrão nos testes. */
+  giftsEnabled?: boolean;
 }
 
 let fixture: ComponentFixture<RsvpPage>;
@@ -81,6 +84,7 @@ async function render(options: Setup = {}): Promise<void> {
       { provide: RSVP_STORAGE, useValue: storage },
       { provide: NOW, useValue: () => now },
       { provide: SITE_CONFIG, useValue: options.config ?? CONFIG },
+      provideGiftsFlag(options.giftsEnabled ?? true),
     ],
   });
   fixture = TestBed.createComponent(RsvpPage);
@@ -154,6 +158,16 @@ async function fillConfirm(value = '529.982.247-25'): Promise<void> {
   await type(nameInput(), 'Ana Souza');
   await choose('sim');
   await type(doc(), value);
+}
+
+async function expireWhileEditing(): Promise<void> {
+  await fillConfirm();
+  await submit();
+  must(page.querySelector<HTMLButtonElement>('[data-testid="alterar"]')).click();
+  await settle();
+  api.nextSubmit = () => Promise.resolve({ kind: 'session-expired' });
+  await choose('nao');
+  await submit();
 }
 
 describe('RsvpPage: estado vazio', () => {
@@ -512,16 +526,6 @@ describe('RsvpPage: depois de enviar', () => {
     expect(deadline.compareDocumentPosition(editing)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  async function expireWhileEditing(): Promise<void> {
-    await fillConfirm();
-    await submit();
-    must(page.querySelector<HTMLButtonElement>('[data-testid="alterar"]')).click();
-    await settle();
-    api.nextSubmit = () => Promise.resolve({ kind: 'session-expired' });
-    await choose('nao');
-    await submit();
-  }
-
   it('sessão vencida: troca o formulário por um cartão com alerta, foco no título e o token limpo', async () => {
     await render();
 
@@ -754,5 +758,128 @@ describe('RsvpPage: como tratamos seus dados', () => {
     await render({ now: new Date('2027-01-14T00:00:00-03:00') });
 
     expect($('#como-tratamos-seus-dados')).toBeNull();
+  });
+});
+
+describe('RsvpPage: lista de presentes atrás da flag (#20)', () => {
+  const nextSteps = () => $('nav[aria-label="Próximos passos"]');
+  const ok =
+    (attending: boolean, updated = false) =>
+    () =>
+      Promise.resolve({
+        kind: 'ok' as const,
+        editToken: 't',
+        name: 'Ana Souza',
+        attending,
+        updated,
+      });
+
+  /** Nada de presentes no DOM (nem escondido) e nenhum contêiner de ações vazio. */
+  function expectNoGifts(): void {
+    expect(page.querySelector('a[href*="presentes"]')).toBeNull();
+    expect(text(page)).not.toMatch(/presente/i);
+    const labels = [...page.querySelectorAll('[aria-label]')].map((el) =>
+      el.getAttribute('aria-label'),
+    );
+    expect(labels.join(' ')).not.toMatch(/presente/i);
+    // Fora a região viva do anúncio (role="status"), nenhum bloco de ações ou parágrafo vazio.
+    for (const box of page.querySelectorAll('nav, p:not([role])')) {
+      expect(text(box)).not.toBe('');
+    }
+  }
+
+  async function answer(attending: boolean, updated = false): Promise<void> {
+    await render({ giftsEnabled: false });
+    api.nextSubmit = ok(attending, updated);
+    if (attending) {
+      await fillConfirm();
+    } else {
+      await type(nameInput(), 'Ana Souza');
+      await choose('nao');
+    }
+    await submit();
+  }
+
+  describe('desligada', () => {
+    it('formulário: sem o link para a lista', async () => {
+      await render({ giftsEnabled: false });
+
+      expect(text($('h1'))).toBe('Confirme sua presença');
+      expectNoGifts();
+    });
+
+    it.each([
+      ['confirmado', false],
+      ['presença alterada', true],
+    ])('%s: "Como chegar" vira o botão principal, com os links abaixo', async (_caso, updated) => {
+      await answer(true, updated);
+
+      expect(text($('h1'))).toBe('Presença confirmada!');
+      const steps = [...(nextSteps()?.children ?? [])] as HTMLElement[];
+      expect(steps.map((el) => text(el))).toEqual(['Como chegar']);
+      expect(steps[0]?.classList.contains('btn-primary')).toBe(true);
+      expect(steps[0]?.classList.contains('btn-secondary')).toBe(false);
+      expect(steps[0]?.getAttribute('aria-label')).toBe('Como chegar, abre o mapa em outra aba');
+      expect(links()).toEqual(
+        expect.arrayContaining(['Alterar minha resposta', 'Responder por outra pessoa']),
+      );
+      expectNoGifts();
+    });
+
+    it('recusado: nada muda além de sumir a lista, sem bloco de ações vazio', async () => {
+      await answer(false);
+
+      expect(text($('h1'))).toBe('Resposta registrada');
+      expect(nextSteps()).toBeNull();
+      expect(links()).not.toContain('Como chegar');
+      expect(links()).toEqual(
+        expect.arrayContaining(['Alterar minha resposta', 'Responder por outra pessoa']),
+      );
+      expectNoGifts();
+    });
+
+    it('sessão vencida: WhatsApp e outra pessoa, sem o link para a lista', async () => {
+      await render({ giftsEnabled: false });
+      await expireWhileEditing();
+
+      expect(links()).toEqual(
+        expect.arrayContaining(['Falar com os noivos no WhatsApp', 'Responder por outra pessoa']),
+      );
+      expectNoGifts();
+    });
+
+    it('prazo encerrado: sem o botão e sem o bloco de ações vazio', async () => {
+      await render({ giftsEnabled: false, now: new Date('2027-01-14T00:00:00-03:00') });
+
+      expect(text($('h1'))).toBe('O prazo para responder terminou');
+      expect(nextSteps()).toBeNull();
+      expectNoGifts();
+    });
+  });
+
+  describe('ligada', () => {
+    it('confirmado: lista como principal e "Como chegar" como secundário, como antes', async () => {
+      await render({ giftsEnabled: true });
+      api.nextSubmit = ok(true);
+      await fillConfirm();
+      await submit();
+
+      const steps = [...(nextSteps()?.children ?? [])] as HTMLElement[];
+      expect(steps.map((el) => text(el))).toEqual(['Ver lista de presentes', 'Como chegar']);
+      expect(steps[0]?.classList.contains('btn-primary')).toBe(true);
+      expect(steps[1]?.classList.contains('btn-secondary')).toBe(true);
+    });
+
+    it('recusado: só o botão da lista', async () => {
+      await render({ giftsEnabled: true });
+      api.nextSubmit = ok(false);
+      await type(nameInput(), 'Ana Souza');
+      await choose('nao');
+      await submit();
+
+      expect([...(nextSteps()?.children ?? [])].map((el) => text(el))).toEqual([
+        'Ver lista de presentes',
+      ]);
+    });
   });
 });

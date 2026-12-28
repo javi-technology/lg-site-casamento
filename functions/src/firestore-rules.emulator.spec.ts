@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   assertFails,
-  assertSucceeds,
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
@@ -57,17 +56,31 @@ describe('regras do Firestore', () => {
   ] as const;
 
   describe.each(visitors)('%s', (_nome, firestore) => {
-    it('lê o catálogo de presentes', async () => {
-      const db = firestore();
-      await assertSucceeds(getDoc(doc(db, 'gifts/tacas')));
-      await assertSucceeds(getDocs(collection(db, 'gifts')));
-    });
+    // O catálogo só sai pela api (Admin SDK), que respeita a flag da lista (#20). Direto pelo
+    // Firestore, nem com a flag ligada: presentes em cadastro nunca vazam.
+    describe.each([
+      ['com a flag desligada', null],
+      ['com a flag ligada', true],
+    ] as const)('catálogo de presentes %s', (_estado, flag) => {
+      beforeEach(async () => {
+        if (flag === null) return;
+        await env.withSecurityRulesDisabled(async (ctx) => {
+          await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: flag });
+        });
+      });
 
-    it('não escreve no catálogo', async () => {
-      const db = firestore();
-      await assertFails(setDoc(doc(db, 'gifts/novo'), { name: 'x' }));
-      await assertFails(updateDoc(doc(db, 'gifts/tacas'), { quantityRemaining: 99 }));
-      await assertFails(deleteDoc(doc(db, 'gifts/tacas')));
+      it('não lê o catálogo', async () => {
+        const db = firestore();
+        await assertFails(getDoc(doc(db, 'gifts/tacas')));
+        await assertFails(getDocs(collection(db, 'gifts')));
+      });
+
+      it('não escreve no catálogo', async () => {
+        const db = firestore();
+        await assertFails(setDoc(doc(db, 'gifts/novo'), { name: 'x' }));
+        await assertFails(updateDoc(doc(db, 'gifts/tacas'), { quantityRemaining: 99 }));
+        await assertFails(deleteDoc(doc(db, 'gifts/tacas')));
+      });
     });
 
     it.each(['reservations/r1', 'donors/r1', 'refunds/1'])(
@@ -81,6 +94,37 @@ describe('regras do Firestore', () => {
         await assertFails(setDoc(doc(db, `${name}/novo`), { x: 1 }));
       },
     );
+
+    it.each([true, false])(
+      'não lê config/site com giftsEnabled = %s: o site lê a flag só por /api/site (#20)',
+      async (giftsEnabled) => {
+        await env.withSecurityRulesDisabled(async (ctx) => {
+          await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled });
+        });
+        await assertFails(getDoc(doc(firestore(), 'config/site')));
+      },
+    );
+
+    it('não lista config nem lê outros documentos de config', async () => {
+      const db = firestore();
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: true });
+        await setDoc(doc(firestoreOf(ctx), 'config/outro'), { giftsEnabled: true });
+      });
+      await assertFails(getDocs(collection(db, 'config')));
+      await assertFails(getDoc(doc(db, 'config/outro')));
+    });
+
+    it('não liga nem apaga a flag', async () => {
+      const db = firestore();
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(firestoreOf(ctx), 'config/site'), { giftsEnabled: false });
+      });
+      await assertFails(setDoc(doc(db, 'config/site'), { giftsEnabled: true }));
+      await assertFails(updateDoc(doc(db, 'config/site'), { giftsEnabled: true }));
+      await assertFails(deleteDoc(doc(db, 'config/site')));
+      await assertFails(setDoc(doc(db, 'config/novo'), { giftsEnabled: true }));
+    });
 
     it('não lê nem escreve coleções desconhecidas', async () => {
       const db = firestore();

@@ -3,6 +3,7 @@ import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { FakeMercadoPago, recordingLogger } from '../testing/fake-mercadopago';
 import { fakeRequest, fakeResponse, type FakeRequestInit } from '../testing/http';
 import { FirestoreRateLimiter, FirestoreRsvpRepository } from '../rsvp/firestore-store';
+import { giftsAvailable } from '../site/gifts-flag';
 import { createRateLimiter } from './rate-limit';
 import { createHttpApp, WEBHOOK_PATH, type HttpAppDeps } from './app';
 
@@ -65,6 +66,7 @@ beforeEach(async () => {
       now: () => NOW,
       rateLimiter: createRateLimiter({ limit: 100, windowMs: 60_000 }),
       donorFields: { name: true, message: true },
+      giftsEnabled: () => giftsAvailable(db),
     }),
     webhook: () => ({
       db,
@@ -77,6 +79,7 @@ beforeEach(async () => {
   };
   app = createHttpApp(deps);
   await seedGift(db, 'tacas', { quantityTotal: 1 });
+  await db.doc('config/site').set({ giftsEnabled: true });
 });
 afterAll(close);
 
@@ -124,5 +127,36 @@ describe('função api consolidada no Firestore', () => {
 
     expect(notified.statusCode).toBe(200);
     expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+  });
+
+  it('desligar a flag (#20) bloqueia o site, mas o webhook assinado ainda confirma o pagamento', async () => {
+    await call({
+      method: 'POST',
+      path: '/api/reservas',
+      body: { giftId: 'tacas', clientKey: KEY, name: 'Ana', email: 'ana@example.com' },
+    });
+    await call({
+      method: 'POST',
+      path: '/api/pagamentos',
+      body: { clientKey: KEY, method: 'pix', payer: { email: 'ana@example.com' } },
+    });
+    const id = [...mp.payments.keys()][0] as string;
+
+    await db.doc('config/site').set({ giftsEnabled: false });
+    mp.setStatus(id, 'approved');
+    const notified = await call(signed(id));
+    const list = await call({ path: '/api/presentes' });
+
+    expect(notified.statusCode).toBe(200);
+    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+    expect(list.statusCode).toBe(404);
+  });
+
+  it('o webhook continua recusando notificação sem assinatura com a flag desligada', async () => {
+    await db.doc('config/site').delete();
+
+    const out = await call({ ...signed('1'), headers: {} });
+
+    expect(out.statusCode).toBe(401);
   });
 });

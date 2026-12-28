@@ -1,4 +1,4 @@
-import { giftCatalogProblems, type GiftDoc } from './gift-catalog';
+import { giftCatalogProblems, parseCatalogCheckArgs, type GiftDoc } from './gift-catalog';
 
 // Trava do catálogo real (issue #12): o deploy não publica a lista de presentes (#6) vazia, com os
 // presentes de exemplo ou com itens incompletos. Só cita ids, nunca outros dados.
@@ -78,5 +78,27 @@ describe('giftCatalogProblems', () => {
   it('não repete o nome do presente na mensagem', () => {
     const problems = giftCatalogProblems([gift('x', { name: 'Taça secreta (exemplo)' })]);
     expect(problems.join('\n')).not.toContain('secreta');
+  });
+});
+
+describe('parseCatalogCheckArgs (argumentos do check-gift-catalog)', () => {
+  it.each([
+    [['lg-site-casamento'], { projectId: 'lg-site-casamento', requireCatalog: false }],
+    [['lg-site-casamento', '--exigir'], { projectId: 'lg-site-casamento', requireCatalog: true }],
+    [['--exigir', 'lg-site-casamento'], { projectId: 'lg-site-casamento', requireCatalog: true }],
+  ])('aceita %j em qualquer ordem', (args, expected) => {
+    expect(parseCatalogCheckArgs(args)).toEqual(expected);
+  });
+
+  it.each([
+    ['sem argumentos', []],
+    ['só --exigir (não vira projeto)', ['--exigir']],
+    ['argumento desconhecido', ['lg-site-casamento', '--exijir']],
+    ['opção curta desconhecida', ['lg-site-casamento', '-x']],
+    ['projeto começando com -', ['-lg-site-casamento']],
+    ['dois projetos', ['lg-site-casamento', 'outro']],
+    ['--exigir repetido com valor', ['lg-site-casamento', '--exigir=sim']],
+  ])('recusa %s', (_caso, args) => {
+    expect(parseCatalogCheckArgs(args)).toBeNull();
   });
 });

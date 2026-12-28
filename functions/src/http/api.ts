@@ -38,6 +38,11 @@ export interface ApiDeps {
   now: () => Date;
   rateLimiter: RateLimiter;
   donorFields: DonorFieldsConfig;
+  /**
+   * Lista de presentes liberada (issue #20): flag `config/site.giftsEnabled` ligada e catálogo
+   * `gifts` não vazio. Desligada, as rotas de presentes respondem o mesmo 404 de rota desconhecida.
+   */
+  giftsEnabled: () => Promise<boolean>;
 }
 
 const clientKey = z.uuid({ version: 'v4' });
@@ -111,7 +116,20 @@ function compact<T extends object>(value: T): T {
 
 type Route = (req: Request, deps: ApiDeps) => Promise<{ status: number; body: unknown }>;
 
+/**
+ * Estado público da flag para o site (issue #20). Fica fora do bloqueio e não lê segredo. A CDN do
+ * Hosting guarda a resposta por até 60 s, para o convite não esperar a função a cada visita.
+ */
+const SITE_PATH = '/site';
+const SITE_CACHE_CONTROL = 'public, max-age=0, s-maxage=60';
+
 const routes: Record<string, Partial<Record<'GET' | 'POST', Route>>> = {
+  [SITE_PATH]: {
+    GET: async (_req, deps) => ({
+      status: 200,
+      body: { giftsEnabled: await deps.giftsEnabled() },
+    }),
+  },
   '/presentes': {
     GET: async (_req, deps) => ({ status: 200, body: { gifts: await listGifts(deps.db) } }),
   },
@@ -193,8 +211,9 @@ function paymentDeps(deps: ApiDeps): PaymentDeps {
 }
 
 /**
- * API pública do site, atrás do rewrite `/api/**` do Hosting. Rotas: lista de presentes, public
- * key, reserva, estado, cancelamento e pagamento. A chave da reserva vai sempre no corpo (POST),
+ * API pública do site, atrás do rewrite `/api/**` do Hosting. Rotas: estado da flag dos presentes,
+ * lista de presentes, public key, reserva, estado, cancelamento e pagamento. Com a flag desligada
+ * (issue #20), só `/site` responde; o webhook do Mercado Pago fica fora daqui e não é bloqueado. A chave da reserva vai sempre no corpo (POST),
  * nunca na URL, para não parar em logs de acesso.
  */
 export function createApiHandler(deps: ApiDeps) {
@@ -204,9 +223,14 @@ export function createApiHandler(deps: ApiDeps) {
     const route = routes[path];
     try {
       if (!route) throw new HttpError(404, 'not_found');
+      // Desligada, nenhuma rota de presentes existe para o público: mesmo 404 de rota desconhecida.
+      if (path !== SITE_PATH && !(await deps.giftsEnabled())) {
+        throw new HttpError(404, 'not_found');
+      }
       const handler = route[req.method as 'GET' | 'POST'];
       if (!handler) throw new HttpError(405, 'method_not_allowed');
       const result = await handler(req, deps);
+      if (path === SITE_PATH) res.set('Cache-Control', SITE_CACHE_CONTROL);
       res.status(result.status).json(result.body);
     } catch (error) {
       if (error instanceof HttpError) {

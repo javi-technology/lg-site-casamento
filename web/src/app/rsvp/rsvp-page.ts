@@ -13,6 +13,7 @@ import { RouterLink } from '@angular/router';
 import { INVITATION } from '../invitation';
 import { buildWhatsAppUrl } from '../links';
 import { SITE_CONFIG } from '../site-config.model';
+import { SiteFlags } from '../site-flags';
 import { NOW } from './clock';
 import { isRsvpOpen } from './deadline';
 import { formatCpf, parseDocument, stripDocument } from './document';
@@ -51,6 +52,8 @@ export class RsvpPage {
     this.config.whatsappMessage,
   );
   protected readonly mapUrl = this.config.mapUrl;
+  /** Atalhos para a lista de presentes só com a flag ligada (#20), já resolvida no bootstrap. */
+  protected readonly giftsEnabled = inject(SiteFlags).giftsEnabled;
   protected readonly venue = INVITATION.venue;
   protected readonly messages = MESSAGES;
 

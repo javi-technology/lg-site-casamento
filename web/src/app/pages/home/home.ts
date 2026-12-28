@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { INVITATION } from '../../invitation';
 import { buildWhatsAppUrl } from '../../links';
 import { SITE_CONFIG } from '../../site-config.model';
+import { SiteFlags } from '../../site-flags';
 
 @Component({
   selector: 'app-home',
@@ -13,6 +14,8 @@ import { SITE_CONFIG } from '../../site-config.model';
 export class HomePage {
   private readonly config = inject(SITE_CONFIG);
 
+  /** Botão da lista de presentes só com a flag ligada (#20); a flag já vem resolvida do bootstrap. */
+  protected readonly giftsEnabled = inject(SiteFlags).giftsEnabled;
   protected readonly invitation = INVITATION;
   /** Endereço exibido: o nome do prédio não quebra de linha (espaços não separáveis). */
   protected readonly address = INVITATION.address.replace(

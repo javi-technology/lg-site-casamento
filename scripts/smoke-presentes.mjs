@@ -16,6 +16,45 @@ const base = `http://${emulators.hosting.host}:${String(emulators.hosting.port)}
 const page = await fetch(`${base}/lista-de-presentes`);
 assert.equal(page.status, 200, 'a SPA responde em /lista-de-presentes');
 
+// Flag da lista de presentes (#20): desligada por padrão, as rotas de presentes somem.
+const flagOff = await fetch(`${base}/api/site`);
+assert.equal(flagOff.status, 200, `/api/site: status ${String(flagOff.status)}`);
+assert.deepEqual(await flagOff.json(), { giftsEnabled: false }, 'flag desligada por padrão');
+for (const path of ['/api/presentes', '/api/config']) {
+  const blocked = await fetch(`${base}${path}`);
+  assert.equal(
+    blocked.status,
+    404,
+    `${path} com a flag desligada: status ${String(blocked.status)}`,
+  );
+}
+
+// Liga a flag e cadastra um presente direto no emulador do Firestore (owner ignora as regras).
+assert.ok(emulators.firestore, 'emulador do Firestore não está rodando');
+const project = process.env.GCLOUD_PROJECT ?? 'demo-lg-site-casamento';
+const documents = `http://${emulators.firestore.host}:${String(emulators.firestore.port)}/v1/projects/${project}/databases/(default)/documents`;
+async function writeDoc(path, fields) {
+  const response = await fetch(`${documents}/${path}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }),
+  });
+  assert.ok(response.ok, `falha ao gravar ${path} no emulador: ${String(response.status)}`);
+}
+await writeDoc('gifts/smoke', {
+  name: { stringValue: 'Presente do smoke (exemplo)' },
+  imageUrl: { stringValue: '/presentes-exemplo/tacas.svg' },
+  priceCents: { integerValue: '12000' },
+  quantityTotal: { integerValue: '1' },
+  quantityRemaining: { integerValue: '1' },
+  quantityReserved: { integerValue: '0' },
+  order: { integerValue: '1' },
+  example: { booleanValue: true },
+});
+await writeDoc('config/site', { giftsEnabled: { booleanValue: true } });
+const flagOn = await fetch(`${base}/api/site`);
+assert.deepEqual(await flagOn.json(), { giftsEnabled: true }, 'flag ligada com catálogo');
+
 const config = await fetch(`${base}/api/config`);
 assert.equal(config.status, 200, `/api/config: status ${String(config.status)}`);
 const body = await config.json();
