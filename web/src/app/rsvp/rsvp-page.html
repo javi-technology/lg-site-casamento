@@ -177,9 +177,11 @@
             <p data-testid="anuncio" role="status" class="sr-only">{{ announcement() }}</p>
           </form>
 
-          <p class="mt-6 text-center">
-            <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
-          </p>
+          @if (giftsEnabled()) {
+            <p class="mt-6 text-center">
+              <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
+            </p>
+          }
         }
 
         @case ('done') {
@@ -202,19 +204,28 @@
             </div>
           </div>
 
-          <nav aria-label="Próximos passos" class="mt-8 flex flex-col gap-3 sm:items-center">
-            <a class="btn btn-primary" routerLink="/lista-de-presentes">Ver lista de presentes</a>
-            @if (answer()?.attending) {
-              <a
-                class="btn btn-secondary"
-                [href]="mapUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Como chegar, abre o mapa em outra aba"
-                >Como chegar</a
-              >
-            }
-          </nav>
+          @if (giftsEnabled() || answer()?.attending) {
+            <nav aria-label="Próximos passos" class="mt-8 flex flex-col gap-3 sm:items-center">
+              @if (giftsEnabled()) {
+                <a class="btn btn-primary" routerLink="/lista-de-presentes"
+                  >Ver lista de presentes</a
+                >
+              }
+              @if (answer()?.attending) {
+                <!-- Sem a lista de presentes (#20), "Como chegar" passa a ser o botão principal. -->
+                <a
+                  class="btn"
+                  [class.btn-primary]="!giftsEnabled()"
+                  [class.btn-secondary]="giftsEnabled()"
+                  [href]="mapUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Como chegar, abre o mapa em outra aba"
+                  >Como chegar</a
+                >
+              }
+            </nav>
+          }
           <div class="mt-6 flex flex-col items-start gap-1 sm:items-center">
             <button type="button" class="text-link" data-testid="alterar" (click)="edit()">
               Alterar minha resposta
@@ -256,9 +267,11 @@
               Responder por outra pessoa
             </button>
           </nav>
-          <p class="mt-6 text-center">
-            <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
-          </p>
+          @if (giftsEnabled()) {
+            <p class="mt-6 text-center">
+              <a class="text-link" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
+            </p>
+          }
         }
 
         @case ('closed') {
@@ -276,9 +289,13 @@
               fale com os noivos no WhatsApp.
             }
           </p>
-          <nav aria-label="Próximos passos" class="mt-8 flex flex-col sm:items-center">
-            <a class="btn btn-primary" routerLink="/lista-de-presentes">Ver a lista de presentes</a>
-          </nav>
+          @if (giftsEnabled()) {
+            <nav aria-label="Próximos passos" class="mt-8 flex flex-col sm:items-center">
+              <a class="btn btn-primary" routerLink="/lista-de-presentes"
+                >Ver a lista de presentes</a
+              >
+            </nav>
+          }
         }
       }
     </div>
