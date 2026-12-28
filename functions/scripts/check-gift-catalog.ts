@@ -1,9 +1,11 @@
 // Trava do catálogo real de presentes (issue #12), só leitura. Roda no workflow de deploy depois da
-// autenticação: falha se a coleção gifts do projeto estiver vazia, com presentes de exemplo ou
-// incompletos. Uso: node functions/scripts/check-gift-catalog.ts <projeto>. Só imprime ids.
+// autenticação. Lê a flag config/site.giftsEnabled (issue #20): desligada, a lista não aparece no
+// site, então o catálogo não é exigido; ligada, falha se a coleção gifts do projeto estiver vazia,
+// com presentes de exemplo ou incompletos. A trava de placeholders (scripts/check-launch-ready.mjs)
+// não depende da flag. Uso: node functions/scripts/check-gift-catalog.ts <projeto>. Só imprime ids.
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { readGiftCatalogProblems } from '../src/launch/gift-catalog.ts';
+import { readGiftCatalogGate } from '../src/launch/gift-catalog.ts';
 
 const projectId = process.argv[2];
 if (!projectId) {
@@ -14,8 +16,13 @@ if (!projectId) {
 const app = initializeApp({ projectId });
 const db = getFirestore(app);
 try {
-  const problems = await readGiftCatalogProblems(db);
-  if (problems.length > 0) {
+  const { giftsEnabled, problems } = await readGiftCatalogGate(db);
+  if (!giftsEnabled) {
+    console.log(
+      'Lista de presentes desligada (config/site.giftsEnabled não é true): o catálogo gifts não ' +
+        'é exigido. Antes de ligar a flag, cadastre e confira os presentes reais (README).',
+    );
+  } else if (problems.length > 0) {
     console.error('A lista de presentes não pode ir ao ar assim (issue #12):');
     for (const problem of problems) console.error(`- ${problem}`);
     process.exitCode = 1;

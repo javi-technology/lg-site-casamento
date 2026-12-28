@@ -463,6 +463,32 @@ export const routes: Routes = [
     expect(result.status).toBe(0);
   });
 
+  describe('com a lista de presentes atrás da flag (#20)', () => {
+    const guarded = (f: Fixture) =>
+      routes(f).replace(
+        `component: ${f.giftsComponent},`,
+        `component: ${f.giftsComponent},\n    canActivate: [giftsEnabledGuard],`,
+      );
+
+    it('aceita a rota da lista protegida pelo guard da flag', () => {
+      const result = check({}, { 'web/src/app/app.routes.ts': guarded(READY) });
+      expect(result.output).toContain('pronto para publicar');
+      expect(result.status).toBe(0);
+    });
+
+    it.each([
+      ['nomes do casal de exemplo', { coupleNames: 'Ana & Bruno' }, 'coupleNames'],
+      ['WhatsApp de exemplo', { whatsappNumber: '+55 11 90000-0000' }, 'whatsappNumber'],
+      ['og:image relativo', { ogImage: '/og-image.png' }, 'og:image'],
+      ['lista "Em breve"', { giftsComponent: 'ComingSoonPage' }, 'lista-de-presentes'],
+    ])('continua exigindo o definitivo: falha com %s', (_label, overrides, field) => {
+      const f = { ...READY, ...overrides };
+      const result = check(overrides, { 'web/src/app/app.routes.ts': guarded(f) });
+      expect(result.status).toBe(1);
+      expect(result.output).toContain(field);
+    });
+  });
+
   it('falha se a confirmação de presença (#5) ainda for "Em breve"', () => {
     const result = check({ rsvpComponent: 'ComingSoonPage' });
     expect(result.status).toBe(1);

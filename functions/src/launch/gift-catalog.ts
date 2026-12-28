@@ -1,4 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
+// Com extensão: o script check-gift-catalog roda este arquivo direto no Node, sem bundle.
+import { readGiftsFlag } from '../site/gifts-flag.ts';
 
 /** Documento da coleção `gifts`: id e campos, como vêm do Firestore. */
 export interface GiftDoc {
@@ -67,4 +69,20 @@ export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
 export async function readGiftCatalogProblems(db: Firestore): Promise<string[]> {
   const snap = await db.collection('gifts').get();
   return giftCatalogProblems(snap.docs.map((doc) => ({ id: doc.id, data: doc.data() })));
+}
+
+/** Resultado da trava do catálogo no deploy: estado da flag e problemas exigidos por ela. */
+export interface GiftCatalogGate {
+  giftsEnabled: boolean;
+  problems: string[];
+}
+
+/**
+ * Trava condicional (issue #20): com a flag `config/site.giftsEnabled` desligada, a lista de
+ * presentes não aparece nem aceita reservas, então o catálogo real não é exigido. Ligada, exige a
+ * coleção `gifts` real e válida, como na issue #12.
+ */
+export async function readGiftCatalogGate(db: Firestore): Promise<GiftCatalogGate> {
+  if (!(await readGiftsFlag(db))) return { giftsEnabled: false, problems: [] };
+  return { giftsEnabled: true, problems: await readGiftCatalogProblems(db) };
 }
