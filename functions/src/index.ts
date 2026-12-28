@@ -6,15 +6,13 @@ import { defineBoolean, defineSecret, defineString } from 'firebase-functions/pa
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { requiredSecret } from './config/secrets';
-import { handleHealth } from './health';
-import { createApiHandler } from './http/api';
+import { createHttpApp } from './http/app';
 import { API_RATE_LIMITS, createRateLimiter } from './http/rate-limit';
-import { createWebhookHandler } from './http/webhook';
 import { createMercadoPagoClient, type MercadoPagoClient } from './mercadopago/client';
 import { expireReservations } from './reservations/store';
 import { FirestoreRateLimiter, FirestoreRsvpRepository } from './rsvp/firestore-store';
 import { randomToken } from './rsvp/hash';
-import { handleRsvp, type SafeLog } from './rsvp/http';
+import type { SafeLog } from './rsvp/http';
 import { resolveIpHashKey } from './rsvp/ip-key';
 import { purgeRsvpData } from './rsvp/purge';
 import { PURGE_SCHEDULE } from './rsvp/schedule';
@@ -31,7 +29,8 @@ const IP_HMAC_KEY = defineSecret('RSVP_IP_HMAC_KEY');
 const accessToken = defineSecret('MERCADO_PAGO_ACCESS_TOKEN');
 const publicKey = defineSecret('MERCADO_PAGO_PUBLIC_KEY');
 const webhookSecret = defineSecret('MERCADO_PAGO_WEBHOOK_SECRET');
-// URL pública da função mercadoPagoWebhook, enviada em cada pagamento (vazia: usa a do painel).
+// URL pública do webhook (/api/webhooks/mercado-pago), enviada em cada pagamento (vazia: usa a do
+// painel).
 const webhookUrl = defineString('MERCADO_PAGO_WEBHOOK_URL', { default: '' });
 // Campos "Seu nome" e "Mensagem para os noivos" na página Presentear.
 const donorNameEnabled = defineBoolean('DONOR_NAME_ENABLED', { default: true });
@@ -67,48 +66,49 @@ function mercadoPago(): MercadoPagoClient {
 
 const rateLimiter = createRateLimiter(API_RATE_LIMITS);
 
-export const health = onRequest(handleHealth);
-
-export const rsvp = onRequest({ maxInstances: 5, secrets: [IP_HMAC_KEY] }, (req, res) =>
-  handleRsvp(req, res, {
-    repo: new FirestoreRsvpRepository(db()),
-    limiter: new FirestoreRateLimiter(db(), { ...RATE_LIMIT, key: ipKey() }),
-    now: () => new Date(),
-    newToken: randomToken,
-    log: safeLog,
-  }),
-);
-
 export const purgeRsvp = onSchedule(PURGE_SCHEDULE, async () => {
   const result = await purgeRsvpData(db(), new Date());
   logger.info('rsvp.purge', { due: result.due, deleted: result.deleted });
 });
 
-/** API do site (`/api/**` no Hosting): lista, reserva, estado, cancelamento e pagamento. */
-export const api = onRequest({ secrets: [accessToken, publicKey], maxInstances: 3 }, (req, res) =>
-  createApiHandler({
-    db: db(),
-    mercadoPago,
-    logger,
-    publicKey: () => requiredSecret('MERCADO_PAGO_PUBLIC_KEY', publicKey.value()),
-    notificationUrl: () => webhookUrl.value() || undefined,
-    now: () => new Date(),
-    rateLimiter,
-    donorFields: { name: donorNameEnabled.value(), message: donorMessageEnabled.value() },
-  })(req, res),
-);
-
-/** Notificações de pagamento do Mercado Pago (URL configurada no painel e em cada pagamento). */
-export const mercadoPagoWebhook = onRequest(
-  { secrets: [accessToken, webhookSecret], maxInstances: 10 },
-  (req, res) =>
-    createWebhookHandler({
+/**
+ * Função HTTP única (#18), atrás do rewrite `/api/**` do Hosting: health, RSVP, lista de presentes
+ * e webhook do Mercado Pago (`/api/webhooks/mercado-pago`). Declara os segredos de todas as rotas;
+ * cada rota só lê os seus (ver `http/app.ts`). Até 3 instâncias: o limite por IP dos presentes fica
+ * na memória de cada uma.
+ */
+export const api = onRequest(
+  {
+    secrets: [IP_HMAC_KEY, accessToken, publicKey, webhookSecret],
+    maxInstances: 3,
+  },
+  createHttpApp({
+    rsvp: () => ({
+      repo: new FirestoreRsvpRepository(db()),
+      limiter: new FirestoreRateLimiter(db(), { ...RATE_LIMIT, key: ipKey() }),
+      now: () => new Date(),
+      newToken: randomToken,
+      log: safeLog,
+    }),
+    gifts: () => ({
+      db: db(),
+      mercadoPago,
+      logger,
+      publicKey: () => requiredSecret('MERCADO_PAGO_PUBLIC_KEY', publicKey.value()),
+      notificationUrl: () => webhookUrl.value() || undefined,
+      now: () => new Date(),
+      rateLimiter,
+      donorFields: { name: donorNameEnabled.value(), message: donorMessageEnabled.value() },
+    }),
+    webhook: () => ({
       db: db(),
       mercadoPago,
       logger,
       secret: () => requiredSecret('MERCADO_PAGO_WEBHOOK_SECRET', webhookSecret.value()),
       now: () => new Date(),
-    })(req, res),
+    }),
+    logger,
+  }),
 );
 
 /** Libera a cada minuto as unidades de reservas vencidas. */

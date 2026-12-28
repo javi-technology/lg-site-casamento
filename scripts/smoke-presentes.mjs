@@ -1,6 +1,6 @@
 // Smoke da lista de presentes nos emuladores: Hosting (rewrite /api/**) -> função api -> Firestore.
 // Roda depois do smoke do RSVP em `npm run emulators:smoke`, para provar que /api/rsvp e /api/**
-// convivem. Não chama o Mercado Pago e não imprime dados pessoais.
+// convivem na mesma função. Não chama o Mercado Pago e não imprime dados pessoais.
 /* global fetch */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -33,4 +33,16 @@ const status = await fetch(`${base}/api/reservas/status`, {
 });
 assert.equal(status.status, 404, 'chave desconhecida não vê reserva nenhuma');
 
-console.log('smoke da lista de presentes ok');
+// Health e webhook do Mercado Pago também respondem pela função api (#18).
+const health = await fetch(`${base}/api/health`);
+assert.equal(health.status, 200, `/api/health: status ${String(health.status)}`);
+assert.deepEqual(await health.json(), { ok: true }, '/api/health traz { ok: true }');
+
+const webhook = await fetch(`${base}/api/webhooks/mercado-pago?data.id=1&type=payment`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ type: 'payment', data: { id: '1' } }),
+});
+assert.equal(webhook.status, 401, 'o webhook recusa notificação sem assinatura');
+
+console.log('smoke da lista de presentes, health e webhook ok');

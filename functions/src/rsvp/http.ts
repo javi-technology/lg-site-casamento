@@ -20,7 +20,7 @@ export async function handleRsvp(req: Request, res: Response, deps: HttpDeps): P
     res.status(405).json({ ok: false, error: 'method-not-allowed' });
     return;
   }
-  const isSession = req.path.endsWith('/session');
+  const isSession = /\/session\/*$/.test(req.path);
   try {
     const ip = clientIp(req);
     let result: Result<unknown>;
