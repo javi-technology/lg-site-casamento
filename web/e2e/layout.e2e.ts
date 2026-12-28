@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { mockGiftsFlag } from './support/flag';
 
 // Larguras aprovadas pelo Ateliê. Zoom de 200% numa tela de 1440 px equivale a 720 px CSS;
 // reflow a 400% numa tela de 1280 px equivale a 320 px CSS (WCAG 1.4.10).
@@ -17,6 +18,11 @@ const WIDTHS = [
 ];
 
 const PAGES = ['/', '/confirmar-presenca', '/lista-de-presentes'];
+
+// Layout com a lista de presentes ligada (#20); o caso desligado fica em flag-presentes.e2e.ts.
+test.beforeEach(async ({ page }) => {
+  await mockGiftsFlag(page, true);
+});
 
 // Nomes do casal em cada projeto: site-config.ts (padrao) ou site-config.example.ts (exemplo).
 const COUPLE_NAMES: Record<string, string> = { padrao: 'Lara e Greg', exemplo: 'Ana & Bruno' };

@@ -111,6 +111,8 @@ export function pixView(): View {
 type Reply = { status?: number; body: unknown } | (() => { status?: number; body: unknown });
 
 export interface Scenario {
+  /** Flag da lista de presentes em /api/site (#20); ligada por padrão. */
+  giftsEnabled?: boolean;
   gifts?: Gift[] | 'pending' | 'error';
   donorFields?: { name: boolean; message: boolean };
   reserve?: Reply;
@@ -150,6 +152,9 @@ export async function mockApi(page: Page, scenario: Scenario = {}): Promise<void
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     switch (path) {
+      case '/site':
+        await reply(route, undefined, { giftsEnabled: scenario.giftsEnabled ?? true });
+        return;
       case '/presentes':
         if (scenario.gifts === 'pending') return; // nunca responde: estado "carregando"
         if (scenario.gifts === 'error') {
