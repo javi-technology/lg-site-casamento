@@ -14,7 +14,7 @@ import {
 // 200%, e 320 px cobre o reflow a 400% de uma tela de 1280 px.
 const WIDTHS = [320, 359, 360, 390, 720, 768, 1024, 1440];
 const LIST = '/lista-de-presentes';
-const GIVE = '/lista-de-presentes/par-de-tacas/presentear';
+const GIVE = '/lista-de-presentes/pedido-de-ifood/presentear';
 
 async function expectSoundLayout(page: Page, state: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
@@ -73,7 +73,7 @@ for (const width of WIDTHS) {
     await expect(page.locator('[data-testid="presente"]')).toHaveCount(GIFTS.length);
     await expectSoundLayout(page, 'lista');
 
-    await page.getByRole('link', { name: /^Presentear: Par de taças/ }).click();
+    await page.getByRole('link', { name: /^Presentear: Um pedido de iFood/ }).click();
     await expect(page.getByRole('heading', { name: 'Seus dados' })).toBeVisible();
     await expectSoundLayout(page, 'seus dados');
 
@@ -125,7 +125,7 @@ test.describe('grade da lista', () => {
     const rows = await page.locator('[data-testid="presente"]').evaluateAll((els) =>
       els.map((el) => {
         const card = el.getBoundingClientRect();
-        const action = el.querySelector('a.btn, [data-testid="ja-presenteado"]');
+        const action = el.querySelector('a.btn');
         return {
           y: card.y,
           height: card.height,
@@ -140,14 +140,20 @@ test.describe('grade da lista', () => {
     for (const bottom of actions) expect(bottom).toBeCloseTo(actions[0] ?? 0, 0);
   });
 
-  test('esgotados ficam no fim e "Confirmar presença" vem depois dos cards', async ({ page }) => {
+  test('sem cota (#24): os 20 presentes na ordem da issue, todos com "Presentear"', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await mockApi(page);
     await page.goto(LIST);
 
     const names = await page.locator('[data-testid="presente"] h2').allTextContents();
-    expect(names.at(-1)?.trim()).toBe('Panela de ferro (exemplo)');
-    await expect(page.locator('[data-testid="presente"]').last()).toContainText('Já presenteado');
+    expect(names.map((n) => n.trim())).toEqual(GIFTS.map((g) => g.name));
+    const cards = page.locator('[data-testid="presente"]');
+    await expect(cards.getByRole('link', { name: /^Presentear: / })).toHaveCount(GIFTS.length);
+    await expect(page.getByText(/Já presenteado|Resta|Em pagamento por outra pessoa/)).toHaveCount(
+      0,
+    );
     await expect(page.getByRole('link', { name: 'Confirmar presença' })).toHaveCount(1);
   });
 
@@ -220,24 +226,37 @@ test.describe('Presentear', () => {
     await expectSoundLayout(page, 'brick com erro');
   });
 
-  test('na lista, quem tem a própria reserva vê o seu estado e "Ver meu pagamento"', async ({
+  test('na lista, quem tem o próprio pagamento vê o seu estado e "Ver meu pagamento"', async ({
     page,
   }) => {
-    await mockApi(page, { status: { body: view({ state: 'in_process', expiresAt: null }) } });
+    await mockApi(page, { status: { body: view({ state: 'in_process' }) } });
     await page.goto(LIST);
-    await storeReservationKey(page, 'cafeteira');
+    await storeReservationKey(page, 'robo-aspirador');
     await page.reload();
 
-    const card = page.locator('[data-testid="presente"]', { hasText: 'Cafeteira' });
+    const card = page.locator('[data-testid="presente"]', { hasText: 'Robô aspirador' });
     await expect(card.getByText('Seu pagamento está em análise.')).toBeVisible();
-    await expect(card.getByText('Em pagamento por outra pessoa')).toHaveCount(0);
     await expect(
-      card.getByRole('link', { name: 'Ver meu pagamento: Cafeteira (exemplo)' }),
+      card.getByRole('link', { name: 'Ver meu pagamento: Robô aspirador' }),
     ).toBeVisible();
-    await expectSoundLayout(page, 'lista com reserva própria');
+    await expectSoundLayout(page, 'lista com pagamento próprio');
   });
 
-  test('ao reabrir com reserva ativa, oferece continuar ou cancelar', async ({ page }) => {
+  test('pagamento devolvido pelo Mercado Pago passa no layout e deixa presentear de novo', async ({
+    page,
+  }) => {
+    await mockApi(page, { status: { body: view({ state: 'refunded' }) } });
+    await page.goto(LIST);
+    await storeReservationKey(page);
+    await page.goto(GIVE);
+
+    await expect(page.getByText('Seu pagamento foi devolvido pelo Mercado Pago.')).toBeVisible();
+    await expectSoundLayout(page, 'devolvido');
+    await page.getByRole('button', { name: 'Presentear de novo' }).click();
+    await expect(page.getByRole('heading', { name: 'Seus dados' })).toBeVisible();
+  });
+
+  test('ao reabrir com pagamento em andamento, oferece continuar ou cancelar', async ({ page }) => {
     await mockApi(page, { status: { body: pixView() } });
     await page.goto(LIST);
     await storeReservationKey(page);
@@ -265,7 +284,7 @@ test.describe('Presentear', () => {
     ).toBeFocused();
     await expectSoundLayout(page, 'recusado');
 
-    result = view({ state: 'in_process', expiresAt: null });
+    result = view({ state: 'in_process' });
     await page.getByRole('button', { name: 'Tentar de novo' }).click();
     await page.getByLabel('Cartão de crédito').check();
     await page.getByRole('button', { name: /^Pagar R\$/ }).click();
