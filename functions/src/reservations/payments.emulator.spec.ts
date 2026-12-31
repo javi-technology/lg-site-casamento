@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { FakeMercadoPago, recordingLogger } from '../testing/fake-mercadopago';
 import * as payments from './payments';
@@ -563,6 +564,48 @@ describe('applyPaymentUpdate (webhook)', () => {
       expect([first, late]).toEqual(['refunded', 'unchanged']);
       expect((await getReservation(db, KEY_A, minutes(11)))?.state).toBe('refunded');
     });
+
+    it.each([
+      ['já conhecido do pedido', true],
+      ['novo', false],
+    ] as const)(
+      'outro pagamento aprovado (%s) depois da devolução fica em duplicidade, sem confirmar de novo',
+      async (_label, known) => {
+        const id = await confirmedCard();
+        await applyPaymentUpdate(deps, mp.setStatus(id, 'refunded'));
+        const extra = await mp.createPayment(
+          {
+            external_reference: reservationIdFor(KEY_A),
+            transaction_amount: 100,
+            payment_method_id: 'pix',
+          },
+          'pagamento-depois-da-devolucao',
+        );
+        if (known) {
+          await db
+            .collection('reservations')
+            .doc(reservationIdFor(KEY_A))
+            .update({ paymentIds: FieldValue.arrayUnion(extra.id) });
+        }
+
+        const outcome = await applyPaymentUpdate(deps, mp.setStatus(extra.id, 'approved'));
+
+        expect(outcome).toBe('duplicate');
+        expect(await reservationDoc()).toMatchObject({
+          status: 'refunded',
+          confirmedPaymentId: id,
+          duplicatePaymentIds: [extra.id],
+        });
+        expect((await getReservation(db, KEY_A, minutes(61)))?.state).toBe('refunded');
+        const warn = log.lines.find((line) => line[0] === 'pagamento em duplicidade');
+        expect(warn?.[1]).toEqual({
+          reservationId: reservationIdFor(KEY_A),
+          paymentId: extra.id,
+          confirmedPaymentId: id,
+        });
+        expect(log.dump()).not.toMatch(new RegExp(`ana@example|Ana|Felicidades|${CPF}`));
+      },
+    );
 
     it('a devolução de um pedido não afeta outro do mesmo presente', async () => {
       const id = await confirmedCard();

@@ -248,7 +248,6 @@ export async function applyPaymentUpdate(
         notes.amounts = { expectedCents: res.amountCents, receivedCents: payment.amountCents };
         return 'ignored';
       }
-      if (res.status === 'refunded' && (known || isCurrent)) return 'unchanged';
       if (res.status === 'active' || res.status === 'cancelled') {
         tx.update(resRef, {
           status: 'confirmed',
@@ -258,7 +257,7 @@ export async function applyPaymentUpdate(
         });
         return 'confirmed';
       }
-      // Já confirmado com outro pagamento: registra o extra, sem estorno automático.
+      // Confirmado ou devolvido com outro pagamento: registra o extra, sem estorno automático.
       if (res.duplicatePaymentIds?.includes(payment.id)) return 'unchanged';
       notes.confirmedPaymentId = res.confirmedPaymentId;
       tx.update(resRef, {
