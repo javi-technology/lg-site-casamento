@@ -35,7 +35,6 @@ export function emulatorFirestore(projectId: string): {
 export interface GiftSeed {
   name?: string;
   imageUrl?: string;
-  imageAlt?: string;
   priceCents?: number;
   order?: number;
 }
@@ -47,8 +46,7 @@ export async function seedGift(db: Firestore, id: string, data: GiftSeed = {}): 
     .doc(id)
     .set({
       name: 'Um pedido de iFood',
-      imageUrl: photoFor('pedido-de-ifood').src,
-      imageAlt: photoFor('pedido-de-ifood').alt,
+      imageUrl: photoFor('pedido-de-ifood'),
       priceCents: 10000,
       order: 1,
       ...data,

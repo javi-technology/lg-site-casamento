@@ -11,7 +11,7 @@ beforeEach(clear);
 afterAll(close);
 
 describe('seed do catálogo real (#24), só no emulador', () => {
-  it('grava os 20 presentes da #24, sem quantidade, com a ilustração e o alt do mapa', async () => {
+  it('grava os 20 presentes da #24, sem quantidade, com a ilustração do mapa', async () => {
     await seedGiftCatalog(db, EMULATOR);
 
     const snap = await db.collection('gifts').orderBy('order').get();
@@ -23,8 +23,7 @@ describe('seed do catálogo real (#24), só no emulador', () => {
         name: gift?.name,
         priceCents: gift?.priceCents,
         order: gift?.order,
-        imageUrl: GIFT_PHOTOS[id].src,
-        imageAlt: GIFT_PHOTOS[id].alt,
+        imageUrl: GIFT_PHOTOS[id],
       });
     }
   });

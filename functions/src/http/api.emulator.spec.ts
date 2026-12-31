@@ -67,7 +67,6 @@ describe('GET /api/presentes', () => {
           id: 'ifood',
           name: 'Um pedido de iFood',
           imageUrl: '/presentes/pedido-de-ifood.svg',
-          imageAlt: 'Ilustração de uma sacola de delivery com comida quentinha',
           priceCents: 10000,
         },
       ],

@@ -41,7 +41,7 @@ const CATALOG_BY_ID = new Map<string, CatalogGift>(GIFT_CATALOG.map((g) => [g.id
 /**
  * Problemas que impedem publicar a lista de presentes (#6, #12, #24): catálogo vazio, presentes de
  * exemplo, itens incompletos, fora do catálogo real da #24 ou faltando, nome ou valor diferente
- * dele, foto provisória ou foto e texto alternativo diferentes do mapa `catalog/photos.ts`. Sem cota: campos de quantidade
+ * dele, foto provisória ou foto diferente do mapa `catalog/photos.ts`. Sem cota: campos de quantidade
  * antigos são ignorados. As mensagens citam só o id do documento.
  */
 export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
@@ -62,13 +62,8 @@ export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
       problems.push(`gifts/${id}: nome ou valor diferente do catálogo da issue #24.`);
     } else if (typeof imageUrl === 'string' && isProvisionalPhoto(imageUrl)) {
       problems.push(`gifts/${id}: foto provisória; troque pela definitiva.`);
-    } else if (
-      imageUrl !== GIFT_PHOTOS[expected.id].src ||
-      data['imageAlt'] !== GIFT_PHOTOS[expected.id].alt
-    ) {
-      problems.push(
-        `gifts/${id}: imageUrl ou imageAlt diferente da foto em functions/src/catalog/photos.ts.`,
-      );
+    } else if (imageUrl !== GIFT_PHOTOS[expected.id]) {
+      problems.push(`gifts/${id}: imageUrl diferente da foto em functions/src/catalog/photos.ts.`);
     }
   }
   const present = new Set(gifts.map((g) => g.id));

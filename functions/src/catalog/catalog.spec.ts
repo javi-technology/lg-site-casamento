@@ -47,41 +47,28 @@ describe('catálogo real (#24)', () => {
 });
 
 describe('fotos dos presentes (#24)', () => {
-  const svgOf = (src: string) => readFileSync(resolve(ROOT, 'web/public', src.slice(1)), 'utf8');
+  const fileOf = (src: string) => resolve(ROOT, 'web/public', src.replace(/^\//, ''));
 
-  it('tem exatamente uma foto por presente do catálogo', () => {
+  it('o mapa liga cada presente do catálogo só ao caminho da ilustração', () => {
     expect(Object.keys(GIFT_PHOTOS).sort()).toEqual(GIFT_CATALOG.map((g) => g.id).sort());
-    for (const gift of GIFT_CATALOG) expect(photoFor(gift.id)).toBe(GIFT_PHOTOS[gift.id]);
-  });
-
-  it('cada presente tem a própria ilustração em web/public/presentes/<id>.svg', () => {
     for (const gift of GIFT_CATALOG) {
-      const { src } = photoFor(gift.id);
-      expect(src).toBe(`/presentes/${gift.id}.svg`);
-      expect(isProvisionalPhoto(src)).toBe(false);
-      expect(existsSync(resolve(ROOT, 'web/public', src.slice(1)))).toBe(true);
+      expect(photoFor(gift.id)).toBe(`/presentes/${gift.id}.svg`);
+      expect(isProvisionalPhoto(photoFor(gift.id))).toBe(false);
+      expect(existsSync(fileOf(photoFor(gift.id)))).toBe(true);
     }
   });
 
-  it('cada ilustração tem alt descritivo próprio, diferente do nome do presente', () => {
-    const alts = GIFT_CATALOG.map((g) => photoFor(g.id).alt);
-    expect(new Set(alts).size).toBe(20);
+  it('as ilustrações são SVG estáticos 4:3, leves, sem texto, script, estilo nem referência', () => {
     for (const gift of GIFT_CATALOG) {
-      const { alt } = photoFor(gift.id);
-      expect(alt).toMatch(/^Ilustração de .{10,}[^.]$/);
-      expect(alt).not.toBe(gift.name);
-    }
-  });
-
-  it('as ilustrações são SVG estáticos 4:3, leves, sem texto, script nem link externo', () => {
-    for (const gift of GIFT_CATALOG) {
-      const { src } = photoFor(gift.id);
-      const svg = svgOf(src);
+      const src = photoFor(gift.id);
+      const svg = readFileSync(fileOf(src), 'utf8');
       expect(svg, src).toMatch(
-        /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 400 300"/,
+        /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 400 300"[^>]*>[\s\S]*<\/svg>\n?$/,
       );
-      expect(svg, src).not.toMatch(/<text|<script|<image|href=|on[a-z]+=|url\(/i);
-      expect(statSync(resolve(ROOT, 'web/public', src.slice(1))).size, src).toBeLessThan(4096);
+      expect(svg, src).not.toMatch(
+        /<(text|script|image|style|use|foreignObject|iframe|a)\b|<!(DOCTYPE|ENTITY)|<\?|href|\bon[a-z]+\s*=|url\(|javascript:|data:/i,
+      );
+      expect(statSync(fileOf(src)).size, src).toBeLessThan(4096);
     }
   });
 

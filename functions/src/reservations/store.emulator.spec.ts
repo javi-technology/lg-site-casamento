@@ -29,14 +29,12 @@ beforeEach(clear);
 afterAll(close);
 
 describe('listGifts', () => {
-  it('devolve só nome, foto com alt e preço em centavos, na ordem do catálogo, sem cota', async () => {
-    const robo = photoFor('robo-aspirador');
+  it('devolve só nome, foto e preço em centavos, na ordem do catálogo, sem cota', async () => {
     await seedGift(db, 'robo-aspirador', {
       name: 'Robô aspirador',
       priceCents: 45000,
       order: 2,
-      imageUrl: robo.src,
-      imageAlt: robo.alt,
+      imageUrl: photoFor('robo-aspirador'),
     });
     await seedGift(db, 'ifood', { name: 'Um pedido de iFood', priceCents: 10000, order: 1 });
 
@@ -47,20 +45,18 @@ describe('listGifts', () => {
         id: 'ifood',
         name: 'Um pedido de iFood',
         imageUrl: '/presentes/pedido-de-ifood.svg',
-        imageAlt: 'Ilustração de uma sacola de delivery com comida quentinha',
         priceCents: 10000,
       },
       {
         id: 'robo-aspirador',
         name: 'Robô aspirador',
         imageUrl: '/presentes/robo-aspirador.svg',
-        imageAlt: 'Ilustração de um robô aspirador redondo visto de cima',
         priceCents: 45000,
       },
     ]);
   });
 
-  it('ignora campos de cota antigos e, sem imageAlt, manda alt vazio (imagem decorativa)', async () => {
+  it('ignora campos de cota e imageAlt antigos (as ilustrações são decorativas)', async () => {
     await db.collection('gifts').doc('antigo').set({
       name: 'Antigo',
       imageUrl: '/presentes/antigo.svg',
@@ -69,6 +65,7 @@ describe('listGifts', () => {
       quantityTotal: 1,
       quantityRemaining: 0,
       quantityReserved: 0,
+      imageAlt: 'Texto antigo',
     });
 
     expect(await listGifts(db)).toEqual([
@@ -76,7 +73,6 @@ describe('listGifts', () => {
         id: 'antigo',
         name: 'Antigo',
         imageUrl: '/presentes/antigo.svg',
-        imageAlt: '',
         priceCents: 10000,
       },
     ]);

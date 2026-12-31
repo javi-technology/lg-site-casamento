@@ -231,9 +231,7 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(text(page.querySelector('h1'))).toBe('Presentear');
       const summary = page.querySelector('[data-testid="resumo"]');
       const img = summary?.querySelector('img');
-      expect(img?.getAttribute('alt')).toBe(
-        'Ilustração de uma sacola de delivery com comida quentinha',
-      );
+      expect(img?.getAttribute('alt')).toBe('');
       expect(img?.getAttribute('src')).toBe('/presentes/pedido-de-ifood.svg');
       expect([img?.getAttribute('width'), img?.getAttribute('height')]).toEqual(['112', '84']);
       expect(img?.getAttribute('loading')).toBe('lazy');

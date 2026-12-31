@@ -157,7 +157,7 @@ test.describe('grade da lista', () => {
     await expect(page.getByRole('link', { name: 'Confirmar presença' })).toHaveCount(1);
   });
 
-  test('as 20 ilustrações carregam, com alt descritivo, 400×300 e lazy loading', async ({
+  test('as 20 ilustrações carregam, decorativas (alt vazio), 400×300 e lazy loading', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -179,7 +179,7 @@ test.describe('grade da lista', () => {
     expect(info).toEqual(
       GIFTS.map((g) => ({
         src: g.imageUrl,
-        alt: g.imageAlt,
+        alt: '',
         width: '400',
         height: '300',
         loading: 'lazy',

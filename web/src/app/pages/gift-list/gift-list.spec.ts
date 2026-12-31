@@ -2,16 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiError, GiftApi, type PublicGift, type ReservationView } from '../../gifts/gift-api';
 import { SITE_CONFIG, type SiteConfig } from '../../site-config.model';
-import {
-  PHOTO,
-  PHOTO_ALT,
-  TEST_CONFIG,
-  deferred,
-  gift,
-  normalize,
-  text,
-  view,
-} from '../../testing';
+import { PHOTO, TEST_CONFIG, deferred, gift, normalize, text, view } from '../../testing';
 import { GiftListPage } from './gift-list';
 
 describe('GiftListPage', () => {
@@ -97,13 +88,13 @@ describe('GiftListPage', () => {
   });
 
   describe('cards', () => {
-    it('mostra a ilustração 4:3 com alt descritivo, nome, preço e o botão com nome acessível', async () => {
+    it('mostra a ilustração 4:3 decorativa (alt vazio), nome, preço e o botão com nome acessível', async () => {
       listGifts.mockResolvedValue([gift()]);
       const { page } = await render();
 
       const [card] = cards(page);
       const img = card?.querySelector('img');
-      expect(img?.getAttribute('alt')).toBe(PHOTO_ALT);
+      expect(img?.getAttribute('alt')).toBe('');
       expect(img?.getAttribute('src')).toBe(PHOTO);
       expect(img?.getAttribute('width')).toBe('400');
       expect(img?.getAttribute('height')).toBe('300');
@@ -118,13 +109,6 @@ describe('GiftListPage', () => {
       );
       expect(button?.getAttribute('href')).toBe('/lista-de-presentes/pedido-de-ifood/presentear');
       expect(card?.querySelectorAll('a, button')).toHaveLength(1);
-    });
-
-    it('sem alt no catálogo, a imagem fica decorativa (alt vazio)', async () => {
-      listGifts.mockResolvedValue([gift({ imageAlt: '' })]);
-      const { page } = await render();
-
-      expect(cards(page)[0]?.querySelector('img')?.getAttribute('alt')).toBe('');
     });
 
     it('sem cota (#24): nenhum texto de cota, "Já presenteado" nem foto apagada', async () => {

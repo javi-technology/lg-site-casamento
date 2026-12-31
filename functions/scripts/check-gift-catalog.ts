@@ -2,7 +2,7 @@
 // depois da autenticação. Lê a flag config/site.giftsEnabled (issue #20): desligada, a lista não
 // aparece no site, então o catálogo não é exigido; ligada, falha se a coleção gifts do projeto não
 // tiver exatamente os 20 presentes de functions/src/catalog/gifts.ts (nomes e valores exatos), com
-// as fotos (ilustrações) e textos alternativos de functions/src/catalog/photos.ts; a foto
+// as fotos (ilustrações) de functions/src/catalog/photos.ts; a foto
 // provisória genérica é recusada. A trava de placeholders (scripts/check-launch-ready.mjs)
 // não depende da flag. Uso: node functions/scripts/check-gift-catalog.ts <projeto> [--exigir].
 // --exigir (em qualquer posição) confere o catálogo mesmo com a flag desligada, antes de ligá-la.

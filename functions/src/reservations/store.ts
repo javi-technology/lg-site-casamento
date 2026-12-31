@@ -37,7 +37,6 @@ export function toPublicGift(id: string, gift: GiftDoc): PublicGift {
     id,
     name: gift.name,
     imageUrl: gift.imageUrl,
-    imageAlt: gift.imageAlt ?? '',
     priceCents: gift.priceCents,
   };
 }

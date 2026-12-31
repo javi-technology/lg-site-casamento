@@ -346,7 +346,7 @@ aparece no site nem aceita reservas; **ligada**, exige em `gifts` exatamente os 
 catálogo, nome ou valor diferente, presente de exemplo (`example: true`, "(exemplo)" no nome ou
 imagem em `/presentes-exemplo/`), item incompleto (`name` e `imageUrl` preenchidos, `priceCents`
 inteiro positivo e `order` numérico, sem o qual o presente some da lista), foto provisória
-genérica (`/presentes/provisoria.svg`) ou `imageUrl`/`imageAlt` diferentes do mapa
+genérica (`/presentes/provisoria.svg`) ou `imageUrl` diferente do mapa
 `functions/src/catalog/photos.ts`. Sem cota, campos de quantidade antigos são ignorados. As
 mensagens citam só o id do documento.
 
@@ -558,7 +558,8 @@ tem um único rewrite para função, e `functions/src/firebase-config.spec.ts` c
    com notificações repetidas ou fora de ordem:
    - aprovado confirma o pedido uma vez só (inclusive Pix pago depois de o pedido ser cancelado);
    - em análise, recusado, cancelado ou vencido só acompanham a tentativa, e a tela pede outra;
-   - **duplicidade** (um segundo aprovado no mesmo pedido): não há estorno automático. O pagamento
+   - **duplicidade** (outro aprovado no mesmo pedido já confirmado ou devolvido): não há estorno
+     automático. O pagamento
      extra fica em `duplicatePaymentIds` e o log avisa "pagamento em duplicidade" só com ids; os
      noivos devolvem pelo painel do Mercado Pago;
    - **reembolso ou contestação no Mercado Pago** (`refunded` ou `charged_back`) do pagamento
@@ -567,14 +568,15 @@ tem um único rewrite para função, e `functions/src/firebase-config.spec.ts` c
 
 No card, quem tem um pagamento próprio em andamento neste aparelho vê "Ver meu pagamento" no lugar de
 "Presentear", para não pagar duas vezes sem querer; confirmado ou devolvido, o card mostra a linha
-do estado e o "Presentear" volta, e presentear de novo usa outra chave. O navegador guarda só a
+do estado e o "Presentear" volta, e presentear de novo usa outra chave. A tela de presente
+confirmado também tem "Presentear de novo". O navegador guarda só a
 chave do pedido (UUID) no `localStorage`; o estado vem sempre do servidor.
 
 ### Dados no Firestore
 
 | Coleção        | Conteúdo                                                                     | Leitura pelo cliente                    |
 | -------------- | ---------------------------------------------------------------------------- | --------------------------------------- |
-| `gifts`        | `name`, `imageUrl`, `imageAlt`, `priceCents`, `order` (sem quantidade, #24)  | nenhuma (só pela api, `/api/presentes`) |
+| `gifts`        | `name`, `imageUrl`, `priceCents`, `order` (sem quantidade, #24)              | nenhuma (só pela api, `/api/presentes`) |
 | `reservations` | pedido de pagamento, status, ids dos pagamentos (inclusive em duplicidade)   | nenhuma                                 |
 | `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console) | nenhuma                                 |
 
@@ -586,18 +588,18 @@ coleção `refunds` e o job `expireGiftReservations` da #6 saíram com as cotas.
 - **Catálogo:** `functions/src/catalog/gifts.ts` tem os 20 presentes (id, nome, preço em centavos e
   ordem). É a fonte do seed e da trava `check-gift-catalog`; o id vira o id do documento em `gifts`
   e a URL (`/lista-de-presentes/<id>/presentear`).
-- **Fotos:** `functions/src/catalog/photos.ts` é o **único** lugar com caminho de foto: `src` e
-  `alt` de cada presente. Hoje são ilustrações SVG estáticas, sem texto, desenhadas para o site e
+- **Fotos:** `functions/src/catalog/photos.ts` é o **único** lugar com caminho de foto: um mapa do
+  id do presente para a URL. Hoje são ilustrações SVG estáticas, sem texto, desenhadas para o site e
   guardadas em `web/public/presentes/<id>.svg` (o Vinicius aprovou que contam como fotos
-  definitivas). Na tela, cada imagem tem o `alt` do mapa, 400×300 fixos e `loading="lazy"`.
+  definitivas). São decorativas, porque o nome já está no card: na tela têm `alt=""`, 400×300 fixos
+  e `loading="lazy"`.
 - **Trocar uma foto:** ponha o arquivo em `web/public/presentes/` (ou use uma URL `https`), mude a
-  linha do presente em `photos.ts` e grave os mesmos valores em `imageUrl` e `imageAlt` do documento
-  em `gifts`. A trava recusa o que estiver diferente do mapa e a foto provisória genérica
+  linha do presente em `photos.ts` e grave o mesmo caminho em `imageUrl` do documento em `gifts`. A trava recusa o que estiver diferente do mapa e a foto provisória genérica
   (`/presentes/provisoria.svg`, que já saiu do projeto).
 
 **Cadastro em produção** (manual, com autorização do Vinicius): para cada item de `gifts.ts`, um
-documento em `gifts` com o id do item, `name`, `priceCents` e `order` iguais e `imageUrl` e
-`imageAlt` do mapa de fotos. Preço em centavos (`12000` = R$ 120,00).
+documento em `gifts` com o id do item, `name`, `priceCents` e `order` iguais e `imageUrl` do mapa
+de fotos. Preço em centavos (`12000` = R$ 120,00).
 
 **Seed** (só emulador, recusa projeto que não seja `demo-`): com os emuladores no ar,
 `npm run seed:emulator -w functions` grava os 20 presentes do catálogo com as ilustrações. Para

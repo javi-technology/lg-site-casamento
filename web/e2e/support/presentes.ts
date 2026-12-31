@@ -11,7 +11,6 @@ export interface Gift {
   id: string;
   name: string;
   imageUrl: string;
-  imageAlt: string;
   priceCents: number;
 }
 
@@ -22,8 +21,7 @@ export interface Gift {
 export const GIFTS: Gift[] = GIFT_CATALOG.map(({ id, name, priceCents }) => ({
   id,
   name,
-  imageUrl: GIFT_PHOTOS[id].src,
-  imageAlt: GIFT_PHOTOS[id].alt,
+  imageUrl: GIFT_PHOTOS[id],
   priceCents,
 }));
 

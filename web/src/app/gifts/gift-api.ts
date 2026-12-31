@@ -6,9 +6,8 @@ import { Injectable, InjectionToken, inject } from '@angular/core';
 export interface PublicGift {
   id: string;
   name: string;
+  /** Ilustração decorativa (`alt=""`): o nome do presente já está no card. */
   imageUrl: string;
-  /** Descrição da imagem para leitor de tela; vazio deixa a imagem decorativa. */
-  imageAlt: string;
   priceCents: number;
 }
 

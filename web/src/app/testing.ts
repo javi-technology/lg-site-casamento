@@ -32,13 +32,11 @@ export const TEST_CONFIG: SiteConfig = {
 
 /** Ilustração do presente de teste (o mapa de fotos fica em functions/src/catalog/photos.ts). */
 export const PHOTO = '/presentes/pedido-de-ifood.svg';
-export const PHOTO_ALT = 'Ilustração de uma sacola de delivery com comida quentinha';
 
 export const gift = (over: Partial<PublicGift> = {}): PublicGift => ({
   id: 'pedido-de-ifood',
   name: 'Um pedido de iFood',
   imageUrl: PHOTO,
-  imageAlt: PHOTO_ALT,
   priceCents: 10000,
   ...over,
 });

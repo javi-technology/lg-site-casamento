@@ -14,8 +14,7 @@ function realCatalog(): GiftDoc[] {
       name,
       priceCents,
       order,
-      imageUrl: GIFT_PHOTOS[id].src,
-      imageAlt: GIFT_PHOTOS[id].alt,
+      imageUrl: GIFT_PHOTOS[id],
     },
   }));
 }
@@ -52,12 +51,14 @@ describe('giftCatalogProblems', () => {
   it.each([
     ['imageUrl diferente do mapa', { imageUrl: '/presentes/outro.svg' }],
     ['ilustração de outro presente', { imageUrl: '/presentes/lava-e-seca.svg' }],
-    ['sem imageAlt', { imageAlt: undefined }],
-    ['imageAlt diferente do mapa', { imageAlt: 'Robô' }],
   ])('recusa %s', (_label, data) => {
     expect(giftCatalogProblems(withGift('robo-aspirador', data))).toEqual([
-      'gifts/robo-aspirador: imageUrl ou imageAlt diferente da foto em functions/src/catalog/photos.ts.',
+      'gifts/robo-aspirador: imageUrl diferente da foto em functions/src/catalog/photos.ts.',
     ]);
+  });
+
+  it('ignora imageAlt antigo: as ilustrações são decorativas e o alt fica vazio na tela', () => {
+    expect(giftCatalogProblems(withGift('robo-aspirador', { imageAlt: 'Robô' }))).toEqual([]);
   });
 
   it('recusa o catálogo vazio', () => {
