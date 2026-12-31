@@ -66,7 +66,6 @@ export function createWebhookHandler(deps: WebhookDeps) {
       const outcome = await applyPaymentUpdate(
         { db: deps.db, mp: deps.mercadoPago(), logger: deps.logger },
         payment,
-        deps.now(),
       );
       res.status(200).json({ ok: true, outcome });
     } catch (error) {

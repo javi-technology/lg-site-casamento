@@ -1,10 +1,9 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { emulatorFirestore, seedGift } from '../testing/firestore';
+import * as store from './store';
 import {
-  RESERVATION_MINUTES,
   ReservationError,
   cancelReservation,
-  expireReservations,
   getReservation,
   listGifts,
   reservationIdFor,
@@ -15,6 +14,7 @@ const { db, clear, close } = emulatorFirestore('demo-store-spec');
 
 const NOW = new Date('2026-12-27T15:00:00.000Z');
 const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
+const days = (n: number) => minutes(n * 24 * 60);
 const donor = { name: 'Ana', message: 'Felicidades!', email: 'ana@example.com' };
 const KEY_A = '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a';
 const KEY_B = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
@@ -28,93 +28,106 @@ beforeEach(clear);
 afterAll(close);
 
 describe('listGifts', () => {
-  it('devolve só os dados públicos, em centavos, na ordem do catálogo', async () => {
-    await seedGift(db, 'xicaras', { name: 'Jogo de xícaras', priceCents: 18000, order: 2 });
-    await seedGift(db, 'tacas', { name: 'Par de taças', priceCents: 12000, order: 1 });
+  it('devolve só nome, foto e preço em centavos, na ordem do catálogo, sem cota', async () => {
+    await seedGift(db, 'robo-aspirador', { name: 'Robô aspirador', priceCents: 45000, order: 2 });
+    await seedGift(db, 'ifood', { name: 'Um pedido de iFood', priceCents: 10000, order: 1 });
 
     const gifts = await listGifts(db);
 
     expect(gifts).toEqual([
       {
-        id: 'tacas',
-        name: 'Par de taças',
-        imageUrl: '/presentes-exemplo/tacas.svg',
-        priceCents: 12000,
-        quantityTotal: 1,
-        quantityAvailable: 1,
-        status: 'available',
+        id: 'ifood',
+        name: 'Um pedido de iFood',
+        imageUrl: '/presentes/provisoria.svg',
+        priceCents: 10000,
       },
       {
-        id: 'xicaras',
-        name: 'Jogo de xícaras',
-        imageUrl: '/presentes-exemplo/tacas.svg',
-        priceCents: 18000,
-        quantityTotal: 1,
-        quantityAvailable: 1,
-        status: 'available',
+        id: 'robo-aspirador',
+        name: 'Robô aspirador',
+        imageUrl: '/presentes/provisoria.svg',
+        priceCents: 45000,
       },
     ]);
   });
 
-  it('conta como disponíveis só as unidades livres, sem mudar o total', async () => {
-    await seedGift(db, 'panela', { quantityTotal: 5, quantityRemaining: 4, quantityReserved: 1 });
+  it('ignora campos de cota que tenham ficado em documentos antigos', async () => {
+    await db.collection('gifts').doc('antigo').set({
+      name: 'Antigo',
+      imageUrl: '/presentes/provisoria.svg',
+      priceCents: 10000,
+      order: 1,
+      quantityTotal: 1,
+      quantityRemaining: 0,
+      quantityReserved: 0,
+    });
 
-    const [panela] = await listGifts(db);
-
-    expect(panela).toMatchObject({ quantityTotal: 5, quantityAvailable: 3, status: 'available' });
-  });
-
-  it('marca "reservado" quando todas as unidades que restam estão em pagamento', async () => {
-    await seedGift(db, 'panela', { quantityTotal: 2, quantityRemaining: 1, quantityReserved: 1 });
-
-    const [panela] = await listGifts(db);
-
-    expect(panela).toMatchObject({ quantityAvailable: 0, status: 'reserved' });
-  });
-
-  it('marca "esgotado" só quando a quantidade restante zera', async () => {
-    await seedGift(db, 'panela', { quantityTotal: 2, quantityRemaining: 0 });
-
-    const [panela] = await listGifts(db);
-
-    expect(panela).toMatchObject({ quantityAvailable: 0, status: 'sold_out' });
+    expect(await listGifts(db)).toEqual([
+      { id: 'antigo', name: 'Antigo', imageUrl: '/presentes/provisoria.svg', priceCents: 10000 },
+    ]);
   });
 });
 
 describe('reserveGift', () => {
-  it('cria a reserva de 15 minutos e segura uma unidade', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 3 });
+  it('abre o pedido de pagamento sem prazo e sem mexer no presente', async () => {
+    await seedGift(db, 'ifood');
+    const before = await gift('ifood');
 
-    const view = await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+    const view = await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
 
-    expect(RESERVATION_MINUTES).toBe(15);
-    expect(view).toMatchObject({
+    expect(view).toEqual({
       state: 'active',
-      gift: { id: 'tacas', name: 'Par de taças', priceCents: 12000 },
-      expiresAt: minutes(15).toISOString(),
+      gift: {
+        id: 'ifood',
+        name: 'Um pedido de iFood',
+        imageUrl: '/presentes/provisoria.svg',
+        priceCents: 10000,
+      },
       donor,
       pix: null,
       lastResult: null,
     });
-    expect(await gift('tacas')).toMatchObject({ quantityRemaining: 3, quantityReserved: 1 });
+    expect(await gift('ifood')).toEqual(before);
+  });
+
+  it('não tem a reserva de 15 minutos', () => {
+    expect('RESERVATION_MINUTES' in store).toBe(false);
+    expect('expireReservations' in store).toBe(false);
+  });
+
+  it('não grava prazo de reserva no documento', async () => {
+    await seedGift(db, 'ifood');
+
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
+
+    const data = (await db.collection('reservations').doc(reservationIdFor(KEY_A)).get()).data();
+    expect(data).not.toHaveProperty('expiresAt');
+    expect(data).not.toHaveProperty('holdUntil');
+    expect(data?.['createdAt']).toBeInstanceOf(Timestamp);
+  });
+
+  it('continua aberto dias depois, sem vencer', async () => {
+    await seedGift(db, 'ifood');
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
+
+    expect((await getReservation(db, KEY_A, days(3)))?.state).toBe('active');
   });
 
   it('guarda nome, mensagem e e-mail numa coleção à parte, fora da reserva', async () => {
-    await seedGift(db, 'tacas');
+    await seedGift(db, 'ifood');
 
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
 
     const id = reservationIdFor(KEY_A);
     const reservation = (await db.collection('reservations').doc(id).get()).data();
     const stored = (await db.collection('donors').doc(id).get()).data();
     expect(JSON.stringify(reservation)).not.toContain('ana@example.com');
-    expect(stored).toMatchObject({ ...donor, giftId: 'tacas' });
+    expect(stored).toMatchObject({ ...donor, giftId: 'ifood' });
   });
 
   it('não guarda a chave do cliente, só o hash dela', async () => {
-    await seedGift(db, 'tacas');
+    await seedGift(db, 'ifood');
 
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
 
     const id = reservationIdFor(KEY_A);
     expect(id).not.toContain(KEY_A);
@@ -122,82 +135,63 @@ describe('reserveGift', () => {
     expect(JSON.stringify(reservation)).not.toContain(KEY_A);
   });
 
-  it('é idempotente pela chave do cliente: repetir não segura outra unidade', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 3 });
+  it('é idempotente pela chave do cliente e atualiza os dados de quem presenteia', async () => {
+    await seedGift(db, 'ifood');
 
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
     const again = await reserveGift(
       db,
-      { giftId: 'tacas', clientKey: KEY_A, donor: { ...donor, name: 'Ana Lima' } },
-      minutes(2),
+      { giftId: 'ifood', clientKey: KEY_A, donor: { ...donor, name: 'Ana Lima' } },
+      minutes(20),
     );
 
-    expect(again.expiresAt).toBe(minutes(15).toISOString());
+    expect(again.state).toBe('active');
     expect(again.donor.name).toBe('Ana Lima');
-    expect(await gift('tacas')).toMatchObject({ quantityReserved: 1 });
+    expect((await db.collection('reservations').get()).size).toBe(1);
   });
 
   it('recusa a mesma chave para outro presente', async () => {
-    await seedGift(db, 'tacas');
-    await seedGift(db, 'panela');
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+    await seedGift(db, 'ifood');
+    await seedGift(db, 'robo-aspirador');
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
 
     await expect(
-      reserveGift(db, { giftId: 'panela', clientKey: KEY_A, donor }, NOW),
+      reserveGift(db, { giftId: 'robo-aspirador', clientKey: KEY_A, donor }, NOW),
     ).rejects.toMatchObject({ code: 'key_conflict' });
   });
 
-  it('diz "esgotado" quando a quantidade restante é zero', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 1, quantityRemaining: 0 });
-
-    const error = await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW).catch(
+  it('diz "presente não encontrado" para id desconhecido', async () => {
+    const error = await reserveGift(db, { giftId: 'nada', clientKey: KEY_A, donor }, NOW).catch(
       (e: unknown) => e,
     );
 
     expect(error).toBeInstanceOf(ReservationError);
-    expect(error).toMatchObject({ code: 'sold_out' });
+    expect(error).toMatchObject({ code: 'gift_not_found' });
   });
 
-  it('diz "reservado por outra pessoa" quando o que resta está em pagamento', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 1 });
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+  it('aceita o mesmo presente escolhido por várias pessoas ao mesmo tempo, sem bloqueio', async () => {
+    await seedGift(db, 'ifood');
+    const keys = Array.from({ length: 8 }, () => crypto.randomUUID());
 
-    await expect(
-      reserveGift(db, { giftId: 'tacas', clientKey: KEY_B, donor }, minutes(1)),
-    ).rejects.toMatchObject({ code: 'reserved_by_other' });
+    const views = await Promise.all(
+      keys.map((clientKey) => reserveGift(db, { giftId: 'ifood', clientKey, donor }, NOW)),
+    );
+
+    expect(views.map((v) => v.state)).toEqual(keys.map(() => 'active'));
+    expect((await db.collection('reservations').get()).size).toBe(keys.length);
   });
 
-  it('diz "presente não encontrado" para id desconhecido', async () => {
-    await expect(
-      reserveGift(db, { giftId: 'nada', clientKey: KEY_A, donor }, NOW),
-    ).rejects.toMatchObject({ code: 'gift_not_found' });
-  });
+  it('aceita uma nova escolha do mesmo presente depois de outra já confirmada', async () => {
+    await seedGift(db, 'ifood');
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
+    await db
+      .collection('reservations')
+      .doc(reservationIdFor(KEY_A))
+      .update({ status: 'confirmed', confirmedPaymentId: '1' });
 
-  it('na corrida pela última unidade, só uma de duas reservas simultâneas vence', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 1 });
-
-    const results = await Promise.allSettled([
-      reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW),
-      reserveGift(db, { giftId: 'tacas', clientKey: KEY_B, donor }, NOW),
-    ]);
-
-    const won = results.filter((r) => r.status === 'fulfilled');
-    const lost = results.filter((r) => r.status === 'rejected');
-    expect(won).toHaveLength(1);
-    expect(lost).toHaveLength(1);
-    expect((lost[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'reserved_by_other' });
-    expect(await gift('tacas')).toMatchObject({ quantityRemaining: 1, quantityReserved: 1 });
-  });
-
-  it('libera na hora reservas vencidas do mesmo presente antes de recusar', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 1 });
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-
-    const view = await reserveGift(db, { giftId: 'tacas', clientKey: KEY_B, donor }, minutes(16));
+    const view = await reserveGift(db, { giftId: 'ifood', clientKey: KEY_B, donor }, minutes(1));
 
     expect(view.state).toBe('active');
-    expect(await gift('tacas')).toMatchObject({ quantityReserved: 1 });
-    expect((await getReservation(db, KEY_A, minutes(16)))?.state).toBe('expired');
   });
 });
 
@@ -205,99 +199,41 @@ describe('getReservation', () => {
   it('devolve null para chave desconhecida', async () => {
     expect(await getReservation(db, KEY_A, NOW)).toBeNull();
   });
-
-  it('mostra a reserva como vencida depois dos 15 minutos', async () => {
-    await seedGift(db, 'tacas');
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-
-    expect((await getReservation(db, KEY_A, minutes(14)))?.state).toBe('active');
-    expect((await getReservation(db, KEY_A, minutes(15)))?.state).toBe('expired');
-  });
-});
-
-describe('expireReservations', () => {
-  it('libera as unidades das reservas vencidas e mantém as válidas', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 3 });
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_B, donor }, minutes(10));
-
-    const released = await expireReservations(db, minutes(16));
-
-    expect(released).toBe(1);
-    expect(await gift('tacas')).toMatchObject({ quantityRemaining: 3, quantityReserved: 1 });
-    expect(await getReservation(db, KEY_A, minutes(16))).toMatchObject({
-      state: 'expired',
-      lastResult: null,
-    });
-    expect((await getReservation(db, KEY_B, minutes(16)))?.state).toBe('active');
-  });
-
-  it('não libera duas vezes a mesma reserva', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 3 });
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-
-    await expireReservations(db, minutes(16));
-    const second = await expireReservations(db, minutes(17));
-
-    expect(second).toBe(0);
-    expect(await gift('tacas')).toMatchObject({ quantityReserved: 0 });
-  });
-
-  it('mantém a reserva com pagamento em análise mesmo depois do prazo', async () => {
-    await seedGift(db, 'tacas');
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-    await db
-      .collection('reservations')
-      .doc(reservationIdFor(KEY_A))
-      .update({
-        holdUntil: null,
-        payment: { id: '1', method: 'card', status: 'in_process', attempt: 1 },
-      });
-
-    const released = await expireReservations(db, minutes(60));
-
-    expect(released).toBe(0);
-    expect(await gift('tacas')).toMatchObject({ quantityReserved: 1 });
-    expect((await getReservation(db, KEY_A, minutes(60)))?.state).toBe('in_process');
-  });
 });
 
 describe('cancelReservation', () => {
-  it('libera a unidade e marca a reserva como cancelada', async () => {
-    await seedGift(db, 'tacas');
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+  it('marca o pedido como cancelado sem mexer no presente', async () => {
+    await seedGift(db, 'ifood');
+    const before = await gift('ifood');
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
 
     const view = await cancelReservation(db, KEY_A, minutes(1));
 
     expect(view.state).toBe('cancelled');
-    expect(await gift('tacas')).toMatchObject({ quantityReserved: 0 });
+    expect(await gift('ifood')).toEqual(before);
   });
 
   it('recusa cancelar com pagamento de cartão em análise', async () => {
-    await seedGift(db, 'tacas');
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
+    await seedGift(db, 'ifood');
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
     await db
       .collection('reservations')
       .doc(reservationIdFor(KEY_A))
-      .update({
-        holdUntil: null,
-        payment: { id: '1', method: 'card', status: 'in_process', attempt: 1 },
-      });
+      .update({ payment: { id: '1', method: 'card', status: 'in_process', attempt: 1 } });
 
     await expect(cancelReservation(db, KEY_A, minutes(1))).rejects.toMatchObject({
       code: 'payment_in_progress',
     });
   });
 
-  it('é idempotente: cancelar de novo não libera outra unidade', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 2 });
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-    await reserveGift(db, { giftId: 'tacas', clientKey: KEY_B, donor }, NOW);
+  it('é idempotente: cancelar de novo devolve o mesmo estado', async () => {
+    await seedGift(db, 'ifood');
+    await reserveGift(db, { giftId: 'ifood', clientKey: KEY_A, donor }, NOW);
 
     await cancelReservation(db, KEY_A, minutes(1));
-    await cancelReservation(db, KEY_A, minutes(2));
+    const again = await cancelReservation(db, KEY_A, minutes(2));
 
-    expect(await gift('tacas')).toMatchObject({ quantityReserved: 1 });
+    expect(again.state).toBe('cancelled');
   });
 
   it('dá "não encontrada" para chave desconhecida', async () => {
@@ -305,12 +241,4 @@ describe('cancelReservation', () => {
       code: 'reservation_not_found',
     });
   });
-});
-
-it('grava as datas como Timestamp do Firestore', async () => {
-  await seedGift(db, 'tacas');
-  await reserveGift(db, { giftId: 'tacas', clientKey: KEY_A, donor }, NOW);
-
-  const data = (await db.collection('reservations').doc(reservationIdFor(KEY_A)).get()).data();
-  expect(data?.['expiresAt']).toBeInstanceOf(Timestamp);
 });

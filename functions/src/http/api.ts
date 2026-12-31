@@ -5,7 +5,6 @@ import { z } from 'zod';
 import type { MercadoPagoClient } from '../mercadopago/client';
 import {
   PIX_EXPIRATION_MINUTES,
-  RESERVATION_MINUTES,
   ReservationError,
   type ReservationErrorCode,
 } from '../reservations/model';
@@ -87,8 +86,6 @@ const paymentSchema = z.discriminatedUnion('method', [
 const STATUS_BY_ERROR: Record<ReservationErrorCode, number> = {
   gift_not_found: 404,
   reservation_not_found: 404,
-  sold_out: 409,
-  reserved_by_other: 409,
   key_conflict: 409,
   payment_in_progress: 409,
   reservation_closed: 409,
@@ -140,10 +137,7 @@ const routes: Record<string, Partial<Record<'GET' | 'POST', Route>>> = {
         body: {
           publicKey: deps.publicKey(),
           donorFields: deps.donorFields,
-          durations: {
-            reservationMinutes: RESERVATION_MINUTES,
-            pixMinutes: PIX_EXPIRATION_MINUTES,
-          },
+          durations: { pixMinutes: PIX_EXPIRATION_MINUTES },
         },
       }),
   },

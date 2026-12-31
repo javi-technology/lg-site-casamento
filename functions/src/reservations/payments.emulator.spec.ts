@@ -1,9 +1,7 @@
 import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { FakeMercadoPago, recordingLogger } from '../testing/fake-mercadopago';
-import { TIMEOUT_MS } from '../mercadopago/client';
+import * as payments from './payments';
 import {
-  CREATE_HOLD_MS,
-  RECONCILE_AFTER_MS,
   applyPaymentUpdate,
   cancelWithPayment,
   refreshReservation,
@@ -11,7 +9,7 @@ import {
   type PaymentDeps,
   type PaymentInput,
 } from './payments';
-import { expireReservations, getReservation, reservationIdFor, reserveGift } from './store';
+import { getReservation, reservationIdFor, reserveGift } from './store';
 
 const { db, clear, close } = emulatorFirestore('demo-payments-spec');
 
@@ -39,17 +37,22 @@ const card = (clientKey = KEY_A): PaymentInput => ({
   payer: { email: 'ana@example.com', identification: { type: 'CPF', number: CPF } },
 });
 
-async function gift(id = 'tacas') {
+async function gift(id = 'ifood') {
   return (await db.collection('gifts').doc(id).get()).data() as Record<string, unknown>;
 }
 
 async function reserve(clientKey = KEY_A, at = NOW) {
-  return reserveGift(db, { giftId: 'tacas', clientKey, donor }, at);
+  return reserveGift(db, { giftId: 'ifood', clientKey, donor }, at);
+}
+
+async function reservationDoc(clientKey = KEY_A) {
+  const snap = await db.collection('reservations').doc(reservationIdFor(clientKey)).get();
+  return snap.data() as Record<string, unknown>;
 }
 
 async function allStoredData(): Promise<string> {
   const out: unknown[] = [];
-  for (const name of ['gifts', 'reservations', 'donors', 'refunds']) {
+  for (const name of ['gifts', 'reservations', 'donors']) {
     const snap = await db.collection(name).get();
     out.push(...snap.docs.map((d) => d.data()));
   }
@@ -61,9 +64,14 @@ beforeEach(async () => {
   mp = new FakeMercadoPago();
   log = recordingLogger();
   deps = { db, mp, logger: log.logger, notificationUrl: 'https://exemplo.test/webhook' };
-  await seedGift(db, 'tacas', { quantityTotal: 1 });
+  await seedGift(db, 'ifood', { name: 'Um pedido de iFood', priceCents: 10000 });
 });
 afterAll(close);
+
+it('não tem estorno automático nem trava de reserva', () => {
+  expect('CREATE_HOLD_MS' in payments).toBe(false);
+  expect('refundPayment' in mp).toBe(false);
+});
 
 describe('startPayment com Pix', () => {
   it('cria o Pix com o valor do servidor, a referência da reserva e a chave de idempotência', async () => {
@@ -75,35 +83,25 @@ describe('startPayment com Pix', () => {
     const call = mp.createCalls[0];
     expect(call?.idempotencyKey).toBe(`${reservationIdFor(KEY_A)}-1`);
     expect(call?.body).toMatchObject({
-      transaction_amount: 120,
+      transaction_amount: 100,
       payment_method_id: 'pix',
       external_reference: reservationIdFor(KEY_A),
       notification_url: 'https://exemplo.test/webhook',
-      description: 'Presente: Par de taças',
+      description: 'Presente: Um pedido de iFood',
       payer: { email: 'ana@example.com', identification: { type: 'CPF', number: CPF } },
     });
     expect(view.state).toBe('pix_pending');
     expect(view.pix?.qrCode).toMatch(/^00020126pix/);
   });
 
-  it('faz o Pix vencer junto com a reserva, estendida ao mínimo de 30 minutos do Mercado Pago', async () => {
+  it('o Pix vale 31 minutos a partir de quando é gerado (mínimo de 30 do Mercado Pago)', async () => {
     await reserve();
 
-    const view = await startPayment(deps, pix(), minutes(1));
+    const view = await startPayment(deps, pix(), minutes(40));
 
-    const expiration = mp.createCalls[0]?.body['date_of_expiration'];
-    expect(expiration).toBe('2026-12-27T15:32:00.000+00:00');
-    expect(view.pix?.expiresAt).toBe(minutes(32).toISOString());
-    expect(view.expiresAt).toBe(minutes(32).toISOString());
-  });
-
-  it('mantém a cota segura enquanto o Pix não vence, mesmo depois dos 15 minutos', async () => {
-    await reserve();
-    await startPayment(deps, pix(), minutes(1));
-
-    expect(await expireReservations(db, minutes(20))).toBe(0);
-    expect(await gift()).toMatchObject({ quantityReserved: 1 });
-    expect(await expireReservations(db, minutes(33))).toBe(1);
+    expect(mp.createCalls[0]?.body['date_of_expiration']).toBe('2026-12-27T16:11:00.000+00:00');
+    expect(view.pix?.expiresAt).toBe(minutes(71).toISOString());
+    expect(view).not.toHaveProperty('expiresAt');
   });
 
   it('não cria um segundo Pix enquanto o primeiro vale', async () => {
@@ -115,6 +113,23 @@ describe('startPayment com Pix', () => {
     expect(mp.createCalls).toHaveLength(1);
     expect(again.state).toBe('pix_pending');
   });
+
+  it('Pix vencido no Mercado Pago: a tela pode gerar outro, com nova chave de idempotência', async () => {
+    await reserve();
+    await startPayment(deps, pix(), minutes(1));
+
+    expect(await getReservation(db, KEY_A, minutes(33))).toMatchObject({
+      state: 'active',
+      lastResult: 'pix_expired',
+    });
+    const again = await startPayment(deps, pix(), minutes(33));
+
+    expect(again.state).toBe('pix_pending');
+    expect(mp.createCalls.map((c) => c.idempotencyKey)).toEqual([
+      `${reservationIdFor(KEY_A)}-1`,
+      `${reservationIdFor(KEY_A)}-2`,
+    ]);
+  });
 });
 
 describe('startPayment com cartão', () => {
@@ -124,7 +139,7 @@ describe('startPayment com cartão', () => {
     await startPayment(deps, card(), minutes(1));
 
     expect(mp.createCalls[0]?.body).toMatchObject({
-      transaction_amount: 120,
+      transaction_amount: 100,
       token: CARD_TOKEN,
       installments: 1,
       payment_method_id: 'visa',
@@ -133,16 +148,17 @@ describe('startPayment com cartão', () => {
     });
   });
 
-  it('aprovado na hora: baixa a cota e fecha a reserva', async () => {
+  it('aprovado na hora: confirma o presente sem mexer no catálogo', async () => {
     await reserve();
+    const before = await gift();
 
     const view = await startPayment(deps, card(), minutes(1));
 
     expect(view.state).toBe('approved');
-    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+    expect(await gift()).toEqual(before);
   });
 
-  it('recusado: mantém a reserva e aceita nova tentativa com outra chave de idempotência', async () => {
+  it('recusado: mantém o pedido e aceita nova tentativa com outra chave de idempotência', async () => {
     await reserve();
     mp.willCreate({ status: 'rejected', statusDetail: 'cc_rejected_other_reason' });
 
@@ -150,7 +166,6 @@ describe('startPayment com cartão', () => {
     const retry = await startPayment(deps, card(), minutes(2));
 
     expect(rejected).toMatchObject({ state: 'active', lastResult: 'rejected' });
-    expect(rejected.expiresAt).toBe(minutes(15).toISOString());
     expect(mp.createCalls.map((c) => c.idempotencyKey)).toEqual([
       `${reservationIdFor(KEY_A)}-1`,
       `${reservationIdFor(KEY_A)}-2`,
@@ -167,15 +182,16 @@ describe('startPayment com cartão', () => {
     expect(view).toMatchObject({ state: 'active', lastResult: 'rejected' });
   });
 
-  it('em análise: some a opção de pagar e a cota fica segura depois do prazo', async () => {
+  it('em análise: some a opção de pagar de novo', async () => {
     await reserve();
     mp.willCreate({ status: 'in_process' });
 
     const view = await startPayment(deps, card(), minutes(1));
+    const again = await startPayment(deps, card(), minutes(120));
 
-    expect(view).toMatchObject({ state: 'in_process', expiresAt: null });
-    expect(await expireReservations(db, minutes(120))).toBe(0);
-    expect(await gift()).toMatchObject({ quantityReserved: 1 });
+    expect(view.state).toBe('in_process');
+    expect(again.state).toBe('in_process');
+    expect(mp.createCalls).toHaveLength(1);
   });
 
   it('falha de rede: fica "processando" e não deixa pagar de novo', async () => {
@@ -191,13 +207,22 @@ describe('startPayment com cartão', () => {
   });
 });
 
-describe('startPayment fora do prazo', () => {
-  it('não cobra reserva vencida', async () => {
+describe('startPayment sem prazo de reserva', () => {
+  it('cobra um pedido aberto há horas', async () => {
     await reserve();
 
-    const view = await startPayment(deps, pix(), minutes(15));
+    const view = await startPayment(deps, card(), minutes(300));
 
-    expect(view.state).toBe('expired');
+    expect(view.state).toBe('approved');
+  });
+
+  it('não cobra pedido cancelado', async () => {
+    await reserve();
+    await cancelWithPayment(deps, KEY_A, minutes(1));
+
+    const view = await startPayment(deps, card(), minutes(2));
+
+    expect(view.state).toBe('cancelled');
     expect(mp.createCalls).toHaveLength(0);
   });
 
@@ -208,9 +233,32 @@ describe('startPayment fora do prazo', () => {
   });
 });
 
-describe('criação em voo perto do fim da reserva', () => {
-  const at = (min: number, sec: number) => new Date(NOW.getTime() + (min * 60 + sec) * 1000);
+describe('o mesmo presente pago por várias pessoas', () => {
+  it('confirma todos os pagamentos simultâneos, sem bloqueio nem estorno', async () => {
+    const keys = Array.from({ length: 5 }, () => crypto.randomUUID());
+    for (const key of keys) await reserve(key);
 
+    const views = await Promise.all(keys.map((key) => startPayment(deps, card(key), minutes(1))));
+
+    expect(views.map((v) => v.state)).toEqual(keys.map(() => 'approved'));
+    expect(mp.createCalls).toHaveLength(keys.length);
+  });
+
+  it('confirma Pix pagos ao mesmo tempo pelo webhook', async () => {
+    await reserve(KEY_A);
+    await reserve(KEY_B);
+    await startPayment(deps, pix(KEY_A), minutes(1));
+    await startPayment(deps, pix(KEY_B), minutes(1));
+    const ids = [...mp.payments.keys()];
+
+    await Promise.all(ids.map((id) => applyPaymentUpdate(deps, mp.setStatus(id, 'approved'))));
+
+    expect((await getReservation(db, KEY_A, minutes(3)))?.state).toBe('approved');
+    expect((await getReservation(db, KEY_B, minutes(3)))?.state).toBe('approved');
+  });
+});
+
+describe('refreshReservation com a criação sem resposta', () => {
   /** O Mercado Pago criou o Pix, mas a resposta se perdeu (timeout). */
   async function lostPix(when: Date) {
     mp.willCreate({ error: 'unavailable' });
@@ -218,7 +266,7 @@ describe('criação em voo perto do fim da reserva', () => {
     await mp.createPayment(
       {
         external_reference: reservationIdFor(KEY_A),
-        transaction_amount: 120,
+        transaction_amount: 100,
         payment_method_id: 'pix',
         date_of_expiration: new Date(when.getTime() + 31 * 60_000)
           .toISOString()
@@ -229,55 +277,13 @@ describe('criação em voo perto do fim da reserva', () => {
     return view;
   }
 
-  it('segura a cota por mais tempo que o timeout do Mercado Pago somado à conferência', () => {
-    expect(CREATE_HOLD_MS).toBeGreaterThan(TIMEOUT_MS + RECONCILE_AFTER_MS);
-  });
-
-  it('o job de expiração não solta a cota com a criação em voo', async () => {
+  it('a conferência acha o Pix perdido', async () => {
     await reserve();
-    await lostPix(at(14, 55));
+    await lostPix(minutes(1));
 
-    expect(await expireReservations(db, at(15, 1))).toBe(0);
-    expect(await gift()).toMatchObject({ quantityReserved: 1 });
-  });
-
-  it('outra reserva não solta a cota com a criação em voo (liberação preguiçosa)', async () => {
-    await reserve();
-    await lostPix(at(14, 55));
-
-    await expect(reserve(KEY_B, at(15, 1))).rejects.toMatchObject({ code: 'reserved_by_other' });
-  });
-
-  it('a conferência acha o Pix perdido depois dos 15 minutos e mantém a cota até ele vencer', async () => {
-    await reserve();
-    await lostPix(at(14, 55));
-    await expireReservations(db, at(15, 1));
-
-    const view = await refreshReservation(deps, KEY_A, at(15, 30));
+    const view = await refreshReservation(deps, KEY_A, minutes(2));
 
     expect(view?.state).toBe('pix_pending');
-    expect(await expireReservations(db, at(20, 0))).toBe(0);
-    expect(await gift()).toMatchObject({ quantityReserved: 1 });
-  });
-
-  it('se a conferência não acha nada depois do prazo, solta a cota', async () => {
-    await reserve();
-    mp.willCreate({ error: 'unavailable' });
-    await startPayment(deps, card(), at(14, 55));
-
-    const view = await refreshReservation(deps, KEY_A, at(15, 30));
-
-    expect(view?.state).toBe('expired');
-    expect(await gift()).toMatchObject({ quantityReserved: 0 });
-  });
-
-  it('se o Mercado Pago recusa o pedido dentro do prazo, a reserva volta ao fim original', async () => {
-    await reserve();
-    mp.willCreate({ error: 'request' });
-
-    const view = await startPayment(deps, card(), at(14, 0));
-
-    expect(view).toMatchObject({ state: 'active', expiresAt: minutes(15).toISOString() });
   });
 });
 
@@ -293,16 +299,15 @@ describe('applyPaymentUpdate confere o valor', () => {
       'valor-errado',
     );
 
-    const outcome = await applyPaymentUpdate(deps, forged, minutes(2));
+    const outcome = await applyPaymentUpdate(deps, forged);
 
     expect(outcome).not.toBe('confirmed');
-    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 1 });
     expect((await getReservation(db, KEY_A, minutes(2)))?.state).toBe('active');
     const warn = log.lines.find((line) => line[0] === 'valor do pagamento diverge da reserva');
     expect(warn?.[1]).toEqual({
       reservationId: reservationIdFor(KEY_A),
       paymentId: forged.id,
-      expectedCents: 12000,
+      expectedCents: 10000,
       receivedCents: 100,
     });
     expect(log.dump()).not.toMatch(new RegExp(`ana@example|Ana|Felicidades|${CPF}`));
@@ -310,39 +315,41 @@ describe('applyPaymentUpdate confere o valor', () => {
 });
 
 describe('applyPaymentUpdate (webhook)', () => {
-  async function pendingPix() {
-    await reserve();
-    await startPayment(deps, pix(), minutes(1));
-    return [...mp.payments.keys()][0] as string;
+  async function pendingPix(clientKey = KEY_A) {
+    await reserve(clientKey);
+    await startPayment(deps, pix(clientKey), minutes(1));
+    return [...mp.payments.keys()].at(-1) as string;
   }
 
-  it('aprovado baixa a cota uma vez só, mesmo com a notificação repetida', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 2 });
+  async function confirmedCard() {
+    await reserve();
+    await startPayment(deps, card(), minutes(1));
+    return [...mp.payments.keys()].at(-1) as string;
+  }
+
+  it('aprovado confirma uma vez só, mesmo com a notificação repetida', async () => {
     const id = await pendingPix();
     const approved = mp.setStatus(id, 'approved');
 
-    await applyPaymentUpdate(deps, approved, minutes(3));
-    await applyPaymentUpdate(deps, approved, minutes(4));
+    const first = await applyPaymentUpdate(deps, approved);
+    const second = await applyPaymentUpdate(deps, approved);
 
-    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
-    expect((await getReservation(db, KEY_A, minutes(5)))?.state).toBe('approved');
-    expect(mp.refundCalls).toHaveLength(0);
-    expect((await db.collection('refunds').get()).empty).toBe(true);
+    expect([first, second]).toEqual(['confirmed', 'unchanged']);
+    expect(await reservationDoc()).toMatchObject({ status: 'confirmed', confirmedPaymentId: id });
   });
 
-  it('aprovado em notificações simultâneas baixa a cota uma vez só', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 2 });
+  it('aprovado em notificações simultâneas confirma uma vez só', async () => {
     const id = await pendingPix();
     const approved = mp.setStatus(id, 'approved');
 
-    await Promise.all([
-      applyPaymentUpdate(deps, approved, minutes(3)),
-      applyPaymentUpdate(deps, approved, minutes(3)),
-      applyPaymentUpdate(deps, approved, minutes(3)),
+    const outcomes = await Promise.all([
+      applyPaymentUpdate(deps, approved),
+      applyPaymentUpdate(deps, approved),
+      applyPaymentUpdate(deps, approved),
     ]);
 
-    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
-    expect(mp.refundCalls).toHaveLength(0);
+    expect(outcomes.filter((o) => o === 'confirmed')).toHaveLength(1);
+    expect((await getReservation(db, KEY_A, minutes(4)))?.state).toBe('approved');
   });
 
   it('fora de ordem: "pendente" depois de "aprovado" não desfaz nada', async () => {
@@ -350,62 +357,46 @@ describe('applyPaymentUpdate (webhook)', () => {
     const pending = mp.payments.get(id);
     const approved = mp.setStatus(id, 'approved');
 
-    await applyPaymentUpdate(deps, approved, minutes(3));
-    await applyPaymentUpdate(deps, { ...approved, ...pending, status: 'pending' }, minutes(4));
+    await applyPaymentUpdate(deps, approved);
+    await applyPaymentUpdate(deps, { ...approved, ...pending, status: 'pending' });
 
-    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
     expect((await getReservation(db, KEY_A, minutes(5)))?.state).toBe('approved');
   });
 
-  it('rejeitado dentro do prazo mantém a reserva para nova tentativa', async () => {
+  it('rejeitado mantém o pedido aberto para nova tentativa, a qualquer hora', async () => {
     await reserve();
     mp.willCreate({ status: 'in_process' });
     await startPayment(deps, card(), minutes(1));
     const id = [...mp.payments.keys()][0] as string;
 
-    await applyPaymentUpdate(deps, mp.setStatus(id, 'rejected'), minutes(3));
+    await applyPaymentUpdate(deps, mp.setStatus(id, 'rejected'));
 
-    const view = await getReservation(db, KEY_A, minutes(3));
-    expect(view).toMatchObject({ state: 'active', lastResult: 'rejected' });
-    expect(await gift()).toMatchObject({ quantityReserved: 1 });
-  });
-
-  it('rejeitado depois do prazo libera a cota', async () => {
-    await reserve();
-    mp.willCreate({ status: 'in_process' });
-    await startPayment(deps, card(), minutes(1));
-    const id = [...mp.payments.keys()][0] as string;
-
-    await applyPaymentUpdate(deps, mp.setStatus(id, 'rejected'), minutes(40));
-
-    expect(await getReservation(db, KEY_A, minutes(40))).toMatchObject({
-      state: 'expired',
+    expect(await getReservation(db, KEY_A, minutes(600))).toMatchObject({
+      state: 'active',
       lastResult: 'rejected',
     });
-    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
   });
 
-  it('Pix cancelado (vencido) depois do prazo libera a cota', async () => {
+  it('Pix cancelado (vencido) no Mercado Pago deixa gerar outro', async () => {
     const id = await pendingPix();
 
-    await applyPaymentUpdate(deps, mp.setStatus(id, 'cancelled'), minutes(33));
+    await applyPaymentUpdate(deps, mp.setStatus(id, 'cancelled'));
 
-    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
     expect(await getReservation(db, KEY_A, minutes(33))).toMatchObject({
-      state: 'expired',
+      state: 'active',
       lastResult: 'pix_expired',
     });
   });
 
-  it('em análise e depois aprovado: baixa a cota', async () => {
+  it('em análise e depois aprovado: confirma', async () => {
     await reserve();
     mp.willCreate({ status: 'in_process' });
     await startPayment(deps, card(), minutes(1));
     const id = [...mp.payments.keys()][0] as string;
 
-    await applyPaymentUpdate(deps, mp.setStatus(id, 'approved'), minutes(90));
+    await applyPaymentUpdate(deps, mp.setStatus(id, 'approved'));
 
-    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+    expect((await getReservation(db, KEY_A, minutes(90)))?.state).toBe('approved');
   });
 
   it('ignora notificação de tentativa antiga já recusada', async () => {
@@ -415,75 +406,172 @@ describe('applyPaymentUpdate (webhook)', () => {
     await startPayment(deps, card(), minutes(2));
     const [oldId] = [...mp.payments.keys()] as [string];
 
-    await applyPaymentUpdate(deps, mp.payments.get(oldId) as never, minutes(3));
+    await applyPaymentUpdate(deps, mp.payments.get(oldId) as never);
 
     expect((await getReservation(db, KEY_A, minutes(3)))?.state).toBe('in_process');
   });
 
   it('ignora pagamento sem reserva correspondente', async () => {
-    const result = await applyPaymentUpdate(
-      deps,
-      {
-        id: '1',
-        status: 'approved',
-        statusDetail: null,
-        externalReference: 'nao-existe',
-        amountCents: 12000,
-        paymentMethodId: 'pix',
-        dateOfExpiration: null,
-        pix: null,
-      },
-      NOW,
-    );
+    const result = await applyPaymentUpdate(deps, {
+      id: '1',
+      status: 'approved',
+      statusDetail: null,
+      externalReference: 'nao-existe',
+      amountCents: 10000,
+      paymentMethodId: 'pix',
+      dateOfExpiration: null,
+      pix: null,
+    });
 
     expect(result).toBe('ignored');
-    expect(await gift()).toMatchObject({ quantityRemaining: 1 });
   });
 
-  describe('Pix pago depois de a reserva vencer', () => {
-    it('com cota ainda livre: confirma o presente', async () => {
-      await seedGift(db, 'tacas', { quantityTotal: 2 });
-      const id = await pendingPix();
-      await expireReservations(db, minutes(33));
+  it('Pix pago depois de o pedido ser cancelado: confirma o presente, sem estorno', async () => {
+    const id = await pendingPix();
+    await db
+      .collection('reservations')
+      .doc(reservationIdFor(KEY_A))
+      .update({ status: 'cancelled' });
 
-      await applyPaymentUpdate(deps, mp.setStatus(id, 'approved'), minutes(34));
+    const outcome = await applyPaymentUpdate(deps, mp.setStatus(id, 'approved'));
 
-      expect((await getReservation(db, KEY_A, minutes(34)))?.state).toBe('approved');
-      expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 0 });
-      expect(mp.refundCalls).toHaveLength(0);
+    expect(outcome).toBe('confirmed');
+    expect((await getReservation(db, KEY_A, minutes(20)))?.state).toBe('approved');
+  });
+
+  describe('pagamento aprovado em duplicidade no mesmo pedido', () => {
+    async function duplicate() {
+      const first = await confirmedCard();
+      const extra = await mp.createPayment(
+        {
+          external_reference: reservationIdFor(KEY_A),
+          transaction_amount: 100,
+          payment_method_id: 'pix',
+        },
+        'segundo-pagamento',
+      );
+      return { first, extra: mp.setStatus(extra.id, 'approved') };
+    }
+
+    it('registra o pagamento extra, mantém o confirmado e não estorna', async () => {
+      const { first, extra } = await duplicate();
+
+      const outcome = await applyPaymentUpdate(deps, extra);
+
+      expect(outcome).toBe('duplicate');
+      expect(await reservationDoc()).toMatchObject({
+        status: 'confirmed',
+        confirmedPaymentId: first,
+        duplicatePaymentIds: [extra.id],
+      });
+      expect((await getReservation(db, KEY_A, minutes(5)))?.state).toBe('approved');
+      expect((await db.collection('refunds').get()).empty).toBe(true);
     });
 
-    it('com a cota esgotada: estorna uma vez só, mesmo com notificações repetidas', async () => {
-      const id = await pendingPix();
-      await expireReservations(db, minutes(33));
-      await reserve(KEY_B, minutes(33));
-      await startPayment(deps, card(KEY_B), minutes(34));
-      const approved = mp.setStatus(id, 'approved');
+    it('avisa no log só com ids, para os noivos devolverem pelo painel do Mercado Pago', async () => {
+      const { first, extra } = await duplicate();
 
-      const first = await applyPaymentUpdate(deps, approved, minutes(35));
-      await applyPaymentUpdate(deps, approved, minutes(36));
-      await applyPaymentUpdate(deps, mp.payments.get(id) as never, minutes(37));
+      await applyPaymentUpdate(deps, extra);
 
-      expect(first).toBe('refunded');
-      expect(mp.refundCalls).toEqual([{ id, idempotencyKey: `refund-${id}` }]);
-      expect((await getReservation(db, KEY_A, minutes(37)))?.state).toBe('refund');
-      expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+      const warn = log.lines.find((line) => line[0] === 'pagamento em duplicidade');
+      expect(warn?.[1]).toEqual({
+        reservationId: reservationIdFor(KEY_A),
+        paymentId: extra.id,
+        confirmedPaymentId: first,
+      });
+      expect(log.dump()).not.toMatch(new RegExp(`ana@example|Ana|Felicidades|${CPF}`));
     });
 
-    it('se o estorno falha, a próxima notificação tenta de novo com a mesma chave', async () => {
+    it('é idempotente: notificações repetidas registram o extra uma vez só', async () => {
+      const { extra } = await duplicate();
+
+      await applyPaymentUpdate(deps, extra);
+      const again = await applyPaymentUpdate(deps, extra);
+
+      expect(again).toBe('unchanged');
+      expect((await reservationDoc())['duplicatePaymentIds']).toEqual([extra.id]);
+      expect(log.lines.filter((line) => line[0] === 'pagamento em duplicidade')).toHaveLength(1);
+    });
+
+    it('a devolução do pagamento extra no painel não muda o presente confirmado', async () => {
+      const { extra } = await duplicate();
+      await applyPaymentUpdate(deps, extra);
+
+      const outcome = await applyPaymentUpdate(deps, mp.setStatus(extra.id, 'refunded'));
+
+      expect(outcome).toBe('unchanged');
+      expect((await getReservation(db, KEY_A, minutes(6)))?.state).toBe('approved');
+    });
+  });
+
+  describe('reembolso ou contestação vindos do Mercado Pago', () => {
+    it.each(['refunded', 'charged_back'] as const)(
+      '%s do pagamento confirmado marca o pedido como devolvido',
+      async (status) => {
+        const id = await confirmedCard();
+
+        const outcome = await applyPaymentUpdate(deps, mp.setStatus(id, status));
+
+        expect(outcome).toBe('refunded');
+        expect(await reservationDoc()).toMatchObject({
+          status: 'refunded',
+          confirmedPaymentId: id,
+          payment: { id, status },
+        });
+        expect((await getReservation(db, KEY_A, minutes(60)))?.state).toBe('refunded');
+      },
+    );
+
+    it('in_mediation (contestação em andamento) mantém o presente confirmado', async () => {
+      const id = await confirmedCard();
+
+      const outcome = await applyPaymentUpdate(deps, mp.setStatus(id, 'in_mediation'));
+
+      expect(outcome).toBe('unchanged');
+      expect((await getReservation(db, KEY_A, minutes(60)))?.state).toBe('approved');
+    });
+
+    it('é idempotente: a notificação repetida não muda nada', async () => {
+      const id = await confirmedCard();
+      const refunded = mp.setStatus(id, 'refunded');
+
+      await applyPaymentUpdate(deps, refunded);
+      const again = await applyPaymentUpdate(deps, refunded);
+
+      expect(again).toBe('unchanged');
+      expect((await getReservation(db, KEY_A, minutes(61)))?.state).toBe('refunded');
+    });
+
+    it('fora de ordem: "aprovado" atrasado depois da devolução não confirma de novo', async () => {
+      const id = await confirmedCard();
+      const approved = mp.payments.get(id);
+      await applyPaymentUpdate(deps, mp.setStatus(id, 'refunded'));
+
+      const outcome = await applyPaymentUpdate(deps, approved as never);
+
+      expect(outcome).toBe('unchanged');
+      expect((await getReservation(db, KEY_A, minutes(61)))?.state).toBe('refunded');
+    });
+
+    it('fora de ordem: devolução antes do "aprovado" ser visto marca o pedido como devolvido', async () => {
       const id = await pendingPix();
-      await expireReservations(db, minutes(33));
-      await reserve(KEY_B, minutes(33));
-      await startPayment(deps, card(KEY_B), minutes(34));
       const approved = mp.setStatus(id, 'approved');
-      mp.refundFailures = 1;
 
-      await expect(applyPaymentUpdate(deps, approved, minutes(35))).rejects.toThrow();
-      await applyPaymentUpdate(deps, approved, minutes(36));
+      const first = await applyPaymentUpdate(deps, mp.setStatus(id, 'refunded'));
+      const late = await applyPaymentUpdate(deps, approved);
 
-      expect(mp.refundCalls.map((c) => c.idempotencyKey)).toEqual([`refund-${id}`, `refund-${id}`]);
-      const refund = (await db.collection('refunds').doc(id).get()).data();
-      expect(refund).toMatchObject({ status: 'done', reservationId: reservationIdFor(KEY_A) });
+      expect([first, late]).toEqual(['refunded', 'unchanged']);
+      expect((await getReservation(db, KEY_A, minutes(11)))?.state).toBe('refunded');
+    });
+
+    it('a devolução de um pedido não afeta outro do mesmo presente', async () => {
+      const id = await confirmedCard();
+      await reserve(KEY_B);
+      await startPayment(deps, card(KEY_B), minutes(2));
+
+      await applyPaymentUpdate(deps, mp.setStatus(id, 'refunded'));
+
+      expect((await getReservation(db, KEY_B, minutes(60)))?.state).toBe('approved');
     });
   });
 });
@@ -496,7 +584,7 @@ describe('refreshReservation', () => {
     await mp.createPayment(
       {
         external_reference: reservationIdFor(KEY_A),
-        transaction_amount: 120,
+        transaction_amount: 100,
         payment_method_id: 'visa',
       },
       'chave-que-o-servidor-nao-viu',
@@ -505,7 +593,6 @@ describe('refreshReservation', () => {
     const view = await refreshReservation(deps, KEY_A, minutes(2));
 
     expect(view?.state).toBe('approved');
-    expect(await gift()).toMatchObject({ quantityRemaining: 0 });
   });
 
   it('se o Mercado Pago não tem o pagamento, libera nova tentativa', async () => {
@@ -555,7 +642,7 @@ describe('refreshReservation', () => {
 });
 
 describe('cancelWithPayment', () => {
-  it('cancela o Pix pendente no Mercado Pago antes de liberar a cota', async () => {
+  it('cancela o Pix pendente no Mercado Pago antes de cancelar o pedido', async () => {
     await reserve();
     await startPayment(deps, pix(), minutes(1));
     const id = [...mp.payments.keys()][0] as string;
@@ -564,7 +651,6 @@ describe('cancelWithPayment', () => {
 
     expect(mp.cancelCalls).toEqual([id]);
     expect(view.state).toBe('cancelled');
-    expect(await gift()).toMatchObject({ quantityReserved: 0 });
   });
 
   it('se o Pix já foi pago, confirma em vez de cancelar', async () => {
@@ -599,7 +685,7 @@ describe('dados pessoais', () => {
     await refreshReservation(deps, KEY_A, minutes(3));
     await startPayment(deps, pix(), minutes(4));
     const id = [...mp.payments.keys()].at(-1) as string;
-    await applyPaymentUpdate(deps, mp.setStatus(id, 'approved'), minutes(5));
+    await applyPaymentUpdate(deps, mp.setStatus(id, 'approved'));
 
     expect(log.lines.length).toBeGreaterThan(0);
     const logs = log.dump();

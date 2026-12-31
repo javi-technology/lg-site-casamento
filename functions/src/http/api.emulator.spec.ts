@@ -26,7 +26,7 @@ const reservation = (over: Record<string, unknown> = {}) => ({
   method: 'POST',
   path: '/api/reservas',
   body: {
-    giftId: 'tacas',
+    giftId: 'ifood',
     clientKey: KEY,
     name: 'Ana',
     message: 'Felicidades!',
@@ -50,7 +50,7 @@ beforeEach(async () => {
     donorFields: { name: true, message: true },
     giftsEnabled: () => giftsAvailable(db),
   };
-  await seedGift(db, 'tacas', { quantityTotal: 2 });
+  await seedGift(db, 'ifood');
   await db.doc('config/site').set({ giftsEnabled: true });
 });
 afterAll(close);
@@ -62,7 +62,14 @@ describe('GET /api/presentes', () => {
     expect(out.statusCode).toBe(200);
     expect(out.headers['cache-control']).toBe('no-store');
     expect(out.body).toEqual({
-      gifts: [expect.objectContaining({ id: 'tacas', priceCents: 12000, quantityAvailable: 2 })],
+      gifts: [
+        {
+          id: 'ifood',
+          name: 'Um pedido de iFood',
+          imageUrl: '/presentes/provisoria.svg',
+          priceCents: 10000,
+        },
+      ],
     });
   });
 
@@ -74,7 +81,7 @@ describe('GET /api/presentes', () => {
 });
 
 describe('GET /api/config', () => {
-  it('entrega a public key, os campos ligados e as durações da reserva e do Pix', async () => {
+  it('entrega a public key, os campos ligados e a validade do Pix, sem prazo de reserva', async () => {
     deps.donorFields = { name: true, message: false };
 
     const out = await call({ path: '/api/config' });
@@ -82,7 +89,7 @@ describe('GET /api/config', () => {
     expect(out.body).toEqual({
       publicKey: 'TEST-public-key',
       donorFields: { name: true, message: false },
-      durations: { reservationMinutes: 15, pixMinutes: 31 },
+      durations: { pixMinutes: 31 },
     });
   });
 });
@@ -92,7 +99,7 @@ describe('POST /api/reservas', () => {
     const out = await call(reservation());
 
     expect(out.statusCode).toBe(201);
-    expect(out.body).toMatchObject({ state: 'active', gift: { id: 'tacas' } });
+    expect(out.body).toMatchObject({ state: 'active', gift: { id: 'ifood' } });
   });
 
   it.each([
@@ -126,16 +133,12 @@ describe('POST /api/reservas', () => {
     expect(out.body).toMatchObject({ donor: { name: '', message: '' } });
   });
 
-  it('responde 409 com o motivo quando o que resta está reservado ou esgotado', async () => {
-    await seedGift(db, 'tacas', { quantityTotal: 1 });
-    await call(reservation());
+  it('aceita o mesmo presente escolhido por várias pessoas, sem 409', async () => {
+    const first = await call(reservation());
+    const second = await call(reservation({ clientKey: KEY_B }));
 
-    const reserved = await call(reservation({ clientKey: KEY_B }));
-    await seedGift(db, 'tacas', { quantityTotal: 1, quantityRemaining: 0 });
-    const soldOut = await call(reservation({ clientKey: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }));
-
-    expect(reserved).toMatchObject({ statusCode: 409, body: { error: 'reserved_by_other' } });
-    expect(soldOut).toMatchObject({ statusCode: 409, body: { error: 'sold_out' } });
+    expect(first.statusCode).toBe(201);
+    expect(second).toMatchObject({ statusCode: 201, body: { state: 'active' } });
   });
 
   it('responde 404 para presente que não existe', async () => {
@@ -267,11 +270,11 @@ describe('POST /api/pagamentos', () => {
     const out = await call({
       method: 'POST',
       path: '/api/pagamentos',
-      body: { ...pixBody, transaction_amount: 1, amount: 1, amountCents: 100 },
+      body: { ...pixBody, transaction_amount: 1, amount: 1, amountCents: 1 },
     });
 
     expect(out).toMatchObject({ statusCode: 200, body: { state: 'pix_pending' } });
-    expect(mp.createCalls[0]?.body['transaction_amount']).toBe(120);
+    expect(mp.createCalls[0]?.body['transaction_amount']).toBe(100);
     expect(mp.createCalls[0]?.body['notification_url']).toBe('https://exemplo.test/webhook');
   });
 
@@ -394,7 +397,6 @@ describe('flag da lista de presentes (issue #20)', () => {
       });
 
       expect((await db.collection('reservations').get()).empty).toBe(true);
-      expect((await db.doc('gifts/tacas').get()).get('quantityReserved')).toBe(0);
       expect(mp.createCalls).toHaveLength(0);
     });
 
@@ -435,7 +437,7 @@ describe('flag da lista de presentes (issue #20)', () => {
     });
 
     it('com o catálogo gifts vazio conta como desligada (salvaguarda)', async () => {
-      await db.doc('gifts/tacas').delete();
+      await db.doc('gifts/ifood').delete();
 
       const out = await call({ path: '/api/presentes' });
 
@@ -459,7 +461,7 @@ describe('flag da lista de presentes (issue #20)', () => {
     });
 
     it('informa desligada com a flag ligada e o catálogo vazio', async () => {
-      await db.doc('gifts/tacas').delete();
+      await db.doc('gifts/ifood').delete();
 
       expect((await call({ path: '/api/site' })).body).toEqual({ giftsEnabled: false });
     });

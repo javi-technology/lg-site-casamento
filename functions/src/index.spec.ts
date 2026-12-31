@@ -1,8 +1,8 @@
 import * as functions from './index';
 
 describe('funções publicadas', () => {
-  it('publica só a função HTTP api e as duas agendadas (#18)', () => {
-    expect(Object.keys(functions).sort()).toEqual(['api', 'expireGiftReservations', 'purgeRsvp']);
+  it('publica só a função HTTP api e o descarte agendado do RSVP (#18, #24)', () => {
+    expect(Object.keys(functions).sort()).toEqual(['api', 'purgeRsvp']);
     expect(functions.api.__endpoint.httpsTrigger).toBeDefined();
   });
 
@@ -23,11 +23,9 @@ describe('funções publicadas', () => {
     ]);
   });
 
-  it('as funções agendadas não declaram segredo', () => {
-    for (const fn of [functions.purgeRsvp, functions.expireGiftReservations]) {
-      const secrets = fn.__endpoint.secretEnvironmentVariables;
-      expect(Array.isArray(secrets) ? secrets : []).toEqual([]);
-    }
+  it('a função agendada não declara segredo', () => {
+    const secrets = functions.purgeRsvp.__endpoint.secretEnvironmentVariables;
+    expect(Array.isArray(secrets) ? secrets : []).toEqual([]);
   });
 
   it('publica o descarte agendado todo dia em São Paulo', () => {
@@ -37,11 +35,8 @@ describe('funções publicadas', () => {
     });
   });
 
-  it('libera as reservas vencidas a cada minuto em São Paulo', () => {
-    expect(functions.expireGiftReservations.__endpoint.scheduleTrigger).toMatchObject({
-      schedule: 'every 1 minutes',
-      timeZone: 'America/Sao_Paulo',
-    });
+  it('não tem job de expiração de reservas: sem cota, nada fica preso (#24)', () => {
+    expect(functions).not.toHaveProperty('expireGiftReservations');
   });
 
   it('a api roda em até 3 instâncias: o limite por IP dos presentes fica na memória de cada uma', () => {

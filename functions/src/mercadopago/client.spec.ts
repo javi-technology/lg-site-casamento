@@ -101,18 +101,11 @@ describe('cliente do Mercado Pago', () => {
     expect(payments.map((p) => p.id)).toEqual(['1234567890']);
   });
 
-  it('estorna o valor total com chave de idempotência própria', async () => {
-    const { fetchFn, calls } = fakeFetch([{ status: 201, body: { id: 77, status: 'approved' } }]);
+  it('não estorna: devoluções ficam com os noivos, pelo painel do Mercado Pago (#24)', () => {
+    const { fetchFn } = fakeFetch([]);
     const client = createMercadoPagoClient({ accessToken: 't', fetchFn });
 
-    const refund = await client.refundPayment('1234567890', 'refund-1234567890');
-
-    expect(calls[0]?.url).toBe('https://api.mercadopago.com/v1/payments/1234567890/refunds');
-    expect(calls[0]?.method).toBe('POST');
-    expect(calls[0]?.headers['x-idempotency-key']).toBe('refund-1234567890');
-    expect(calls[0]?.headers['x-render-in-process-refunds']).toBe('true');
-    expect(calls[0]?.body).toEqual({});
-    expect(refund).toEqual({ id: '77', status: 'approved' });
+    expect('refundPayment' in client).toBe(false);
   });
 
   it('cancela um pagamento pendente', async () => {

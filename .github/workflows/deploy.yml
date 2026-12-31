@@ -1,8 +1,8 @@
 name: Deploy
 
 # Publicação no projeto real lg-site-casamento (site de Hosting lara-e-greg): Hosting, regras e
-# índices do Firestore e as Functions api, purgeRsvp e expireGiftReservations (a api atende todas
-# as rotas HTTP, #18; os jobs do Cloud Scheduler saem do deploy). Só manual, pela aba
+# índices do Firestore e as Functions api e purgeRsvp (a api atende todas as rotas HTTP, #18; o job
+# do Cloud Scheduler sai do deploy). Só manual, pela aba
 # Actions: merge ou push na main nunca publicam. O job usa o Environment `production`, onde dá para
 # exigir aprovação antes de rodar. Antes do primeiro deploy, siga o checklist "Publicação" do README.
 on:

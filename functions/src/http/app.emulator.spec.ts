@@ -5,6 +5,7 @@ import { fakeRequest, fakeResponse, type FakeRequestInit } from '../testing/http
 import { FirestoreRateLimiter, FirestoreRsvpRepository } from '../rsvp/firestore-store';
 import { giftsAvailable } from '../site/gifts-flag';
 import { createRateLimiter } from './rate-limit';
+import { reservationIdFor } from '../reservations/store';
 import { createHttpApp, WEBHOOK_PATH, type HttpAppDeps } from './app';
 
 // A função `api` consolidada (#18) contra o Firestore do emulador: RSVP, presentes e webhook
@@ -41,8 +42,10 @@ function signed(dataId: string): FakeRequestInit {
   };
 }
 
-async function gift() {
-  return (await db.collection('gifts').doc('tacas').get()).data();
+/** Status do pedido de pagamento (o catálogo não muda: sem cota, #24). */
+async function status() {
+  const snap = await db.collection('reservations').doc(reservationIdFor(KEY)).get();
+  return snap.get('status') as string | undefined;
 }
 
 beforeEach(async () => {
@@ -78,7 +81,7 @@ beforeEach(async () => {
     logger: log.logger,
   };
   app = createHttpApp(deps);
-  await seedGift(db, 'tacas', { quantityTotal: 1 });
+  await seedGift(db, 'ifood');
   await db.doc('config/site').set({ giftsEnabled: true });
 });
 afterAll(close);
@@ -100,14 +103,14 @@ describe('função api consolidada no Firestore', () => {
     expect(session.body).toEqual({ ok: true, name: 'Ana Souza', attending: true });
   });
 
-  it('lista os presentes, reserva, paga por Pix e o webhook assinado baixa a cota', async () => {
+  it('lista os presentes, reserva, paga por Pix e o webhook assinado confirma o presente', async () => {
     const list = await call({ path: '/api/presentes' });
     expect(list.statusCode).toBe(200);
 
     const reserve = await call({
       method: 'POST',
       path: '/api/reservas',
-      body: { giftId: 'tacas', clientKey: KEY, name: 'Ana', email: 'ana@example.com' },
+      body: { giftId: 'ifood', clientKey: KEY, name: 'Ana', email: 'ana@example.com' },
     });
     expect(reserve.statusCode).toBe(201);
 
@@ -126,14 +129,14 @@ describe('função api consolidada no Firestore', () => {
     const notified = await call(signed(id));
 
     expect(notified.statusCode).toBe(200);
-    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+    expect(await status()).toBe('confirmed');
   });
 
   it('desligar a flag (#20) bloqueia o site, mas o webhook assinado ainda confirma o pagamento', async () => {
     await call({
       method: 'POST',
       path: '/api/reservas',
-      body: { giftId: 'tacas', clientKey: KEY, name: 'Ana', email: 'ana@example.com' },
+      body: { giftId: 'ifood', clientKey: KEY, name: 'Ana', email: 'ana@example.com' },
     });
     await call({
       method: 'POST',
@@ -148,7 +151,7 @@ describe('função api consolidada no Firestore', () => {
     const list = await call({ path: '/api/presentes' });
 
     expect(notified.statusCode).toBe(200);
-    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+    expect(await status()).toBe('confirmed');
     expect(list.statusCode).toBe(404);
   });
 
