@@ -2,17 +2,12 @@ import { Injectable, InjectionToken, inject } from '@angular/core';
 
 /** Contratos da API do site (functions/src/http/api.ts). */
 
-export type GiftStatus = 'available' | 'reserved' | 'sold_out';
-
+/** Presente da lista. Sem cota (#24): qualquer um pode ser presenteado por quantos quiserem. */
 export interface PublicGift {
   id: string;
   name: string;
   imageUrl: string;
   priceCents: number;
-  quantityTotal: number;
-  /** Unidades livres agora: o que resta menos o que está em pagamento. */
-  quantityAvailable: number;
-  status: GiftStatus;
 }
 
 export interface DonorFields {
@@ -24,8 +19,8 @@ export interface PaymentConfig {
   /** Public key do Mercado Pago, servida pelas Functions a partir do Secret Manager. */
   publicKey: string;
   donorFields: DonorFields;
-  /** Durações definidas no servidor, para os textos da página não terem número fixo. */
-  durations: { reservationMinutes: number; pixMinutes: number };
+  /** Validade do Pix definida no servidor, para o texto da página não ter número fixo. */
+  durations: { pixMinutes: number };
 }
 
 export type ReservationState =
@@ -34,15 +29,13 @@ export type ReservationState =
   | 'pix_pending'
   | 'in_process'
   | 'approved'
-  | 'expired'
   | 'cancelled'
-  | 'refund';
+  /** O Mercado Pago devolveu ou estornou (contestação) o pagamento confirmado. */
+  | 'refunded';
 
 export interface ReservationView {
   state: ReservationState;
   gift: { id: string; name: string; imageUrl: string; priceCents: number };
-  /** Até quando a unidade está segura (ISO); null com cartão em análise. */
-  expiresAt: string | null;
   donor: { name: string; message: string; email: string };
   pix: { qrCode: string; qrCodeBase64: string; expiresAt: string } | null;
   lastResult: 'rejected' | 'pix_expired' | null;

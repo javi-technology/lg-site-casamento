@@ -1,16 +1,12 @@
-import type { PublicGift } from './gift-api';
-import { formatPrice, giftAccessibleName, quotaText, sortSoldOutLast } from './format';
-
-const gift = (over: Partial<PublicGift> = {}): PublicGift => ({
-  id: 'tacas',
-  name: 'Par de taças',
-  imageUrl: '/presentes-exemplo/tacas.svg',
-  priceCents: 12000,
-  quantityTotal: 1,
-  quantityAvailable: 1,
-  status: 'available',
-  ...over,
-});
+import * as format from './format';
+import {
+  formatPrice,
+  giftAccessibleName,
+  ownReservationBlocks,
+  ownReservationText,
+} from './format';
+import type { ReservationState } from './gift-api';
+import { gift } from '../testing';
 
 const plain = (text: string | null) => text?.replace(/\u00a0/g, ' ') ?? null;
 
@@ -30,51 +26,31 @@ describe('formatPrice', () => {
   });
 });
 
-describe('quotaText', () => {
-  it('cota única disponível: nada além do botão', () => {
-    expect(quotaText(gift())).toBeNull();
+describe('sem cota (#24)', () => {
+  it('não tem texto de cota, "Já presenteado" nem ordenação de esgotados', () => {
+    expect('quotaText' in format).toBe(false);
+    expect('sortSoldOutLast' in format).toBe(false);
+    expect('RESERVED_BY_OTHER_TEXT' in format).toBe(false);
   });
+});
 
-  it('com mais de uma livre: "Restam N de M"', () => {
-    expect(quotaText(gift({ quantityTotal: 5, quantityAvailable: 3 }))).toBe('Restam 3 de 5');
-  });
-
-  it('com uma livre de várias: "Resta 1"', () => {
-    expect(quotaText(gift({ quantityTotal: 5, quantityAvailable: 1 }))).toBe('Resta 1');
-  });
-
-  it('com todas as que restam em pagamento: o aviso, nunca "Restam 0"', () => {
-    expect(quotaText(gift({ quantityTotal: 5, quantityAvailable: 0, status: 'reserved' }))).toBe(
-      'Em pagamento por outra pessoa. Se o pagamento não sair, o presente volta a ficar disponível. Volte mais tarde.',
-    );
-    expect(quotaText(gift({ quantityAvailable: 0, status: 'reserved' }))).toContain(
-      'Em pagamento por outra pessoa',
-    );
-  });
-
-  it('esgotado: sem texto de cota (o card mostra "Já presenteado")', () => {
-    expect(
-      quotaText(gift({ quantityTotal: 5, quantityAvailable: 0, status: 'sold_out' })),
-    ).toBeNull();
+describe('ownReservationText e ownReservationBlocks', () => {
+  it.each([
+    ['active', 'Seu pagamento está em andamento.', true],
+    ['pix_pending', 'Seu pagamento está em andamento.', true],
+    ['processing', 'Seu pagamento está em andamento.', true],
+    ['in_process', 'Seu pagamento está em análise.', true],
+    ['approved', 'Seu presente foi confirmado.', false],
+    ['refunded', 'Seu pagamento foi devolvido pelo Mercado Pago.', false],
+    ['cancelled', null, false],
+  ] as const)('%s: "%s", troca o Presentear: %s', (state: ReservationState, line, blocks) => {
+    expect(ownReservationText(state)).toBe(line);
+    expect(ownReservationBlocks(state)).toBe(blocks);
   });
 });
 
 describe('giftAccessibleName', () => {
   it('é "Presentear: <nome>, <preço>"', () => {
-    expect(plain(giftAccessibleName(gift()))).toBe('Presentear: Par de taças, R$ 120,00');
-  });
-});
-
-describe('sortSoldOutLast', () => {
-  it('leva os esgotados para o fim e mantém a ordem do catálogo no resto', () => {
-    const list = [
-      gift({ id: 'a', status: 'sold_out' }),
-      gift({ id: 'b' }),
-      gift({ id: 'c', status: 'reserved' }),
-      gift({ id: 'd', status: 'sold_out' }),
-      gift({ id: 'e' }),
-    ];
-
-    expect(sortSoldOutLast(list).map((g) => g.id)).toEqual(['b', 'c', 'e', 'a', 'd']);
+    expect(plain(giftAccessibleName(gift()))).toBe('Presentear: Um pedido de iFood, R$ 100,00');
   });
 });

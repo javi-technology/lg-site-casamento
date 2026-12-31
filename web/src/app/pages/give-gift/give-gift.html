@@ -15,9 +15,8 @@
   <main class="card mt-4">
     <h1 class="font-display text-center text-h1 leading-[1.1] font-semibold">Presentear</h1>
 
-    <!-- Avisos para leitor de tela: estado do pagamento e do tempo da reserva. -->
+    <!-- Aviso para leitor de tela: estado do pagamento. -->
     <p role="status" class="sr-only">{{ announcement() }}</p>
-    <p role="status" class="sr-only">{{ timerAnnouncement() }}</p>
 
     @switch (step()) {
       @case ('loading') {
@@ -60,12 +59,6 @@
             <div class="min-w-0">
               <p class="text-lg leading-snug font-semibold">{{ view()?.gift?.name ?? g.name }}</p>
               <p class="text-xl font-semibold">{{ price() }}</p>
-              @if (presenting()) {
-                <p class="text-ink-muted">Você está presenteando 1 unidade</p>
-              }
-              @if (counter(); as text) {
-                <p data-testid="contador" aria-live="off" class="mt-1 font-semibold">{{ text }}</p>
-              }
               @if (pixDeadline(); as text) {
                 <p class="mt-1">{{ text }}</p>
               }
@@ -82,7 +75,7 @@
                   Continuar pagando
                 </button>
                 <button type="button" class="btn btn-secondary" (click)="cancelReservation()">
-                  Cancelar reserva
+                  Cancelar pagamento
                 </button>
               </div>
             </div>
@@ -91,9 +84,6 @@
           @case ('details') {
             <form class="mt-8" novalidate (submit)="$event.preventDefault(); continue()">
               <h2 class="font-display text-h2 font-semibold">Seus dados</h2>
-              @if (reservationNotice(); as notice) {
-                <p class="mt-2 text-ink-muted">{{ notice }}</p>
-              }
 
               @if (askName()) {
                 <div class="mt-4">
@@ -286,7 +276,7 @@
               <p class="font-semibold">Pagamento em análise. Não pague de novo.</p>
               <p class="mt-2">
                 O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e
-                navegador. O presente fica reservado para você até lá.
+                navegador.
               </p>
               <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <a class="btn btn-primary" routerLink="/lista-de-presentes">Voltar à lista</a>
@@ -336,75 +326,23 @@
             </div>
           }
 
-          @case ('expired') {
-            <div class="mt-8 text-center">
-              <p>O tempo da reserva acabou. Nada foi cobrado.</p>
-              <button type="button" class="btn btn-primary mt-4" (click)="retryAfterExpired()">
-                Tentar de novo
-              </button>
-            </div>
-          }
-
-          @case ('released_rejected') {
-            <div class="mt-8 text-center">
-              <p>
-                O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado. Você pode
-                tentar com outro cartão ou com o Pix.
-              </p>
-              <div class="mt-4 flex flex-col gap-3 sm:items-center">
-                <button type="button" class="btn btn-primary" (click)="retryAfterExpired()">
-                  Tentar de novo
-                </button>
-                <a class="btn btn-secondary" routerLink="/lista-de-presentes"
-                  >Escolher outro presente</a
-                >
-              </div>
-            </div>
-          }
-
-          @case ('reserved_by_other') {
-            <div class="mt-8 text-center">
-              <p>
-                Alguém está pagando por este presente agora. Nada foi cobrado. Tente de novo mais
-                tarde.
-              </p>
-              <div class="mt-4 flex flex-col gap-3 sm:items-center">
-                <button type="button" class="btn btn-primary" (click)="continue()">
-                  Tentar de novo
-                </button>
-                <a class="btn btn-secondary" routerLink="/lista-de-presentes"
-                  >Escolher outro presente</a
-                >
-              </div>
-            </div>
-          }
-
-          @case ('sold_out') {
-            <div class="mt-8 text-center">
-              <p>Este presente acabou de ser escolhido por outra pessoa. Nada foi cobrado.</p>
-              <a class="btn btn-primary mt-4" routerLink="/lista-de-presentes"
-                >Escolher outro presente</a
-              >
-            </div>
-          }
-
-          @case ('refund') {
+          @case ('refunded') {
             <div class="mt-8">
-              <!-- TODO(#6): confirmar com o Mercado Pago os prazos de devolução do Pix e do cartão. -->
-              <p role="alert">
-                Este presente acabou de ser escolhido por outra pessoa. Vamos devolver o valor pelo
-                mesmo meio de pagamento. No Pix a devolução é rápida; no cartão pode aparecer em até
-                duas faturas.
+              <p role="alert" class="font-semibold">
+                Seu pagamento foi devolvido pelo Mercado Pago.
               </p>
               @if (whatsappUrl) {
-                <p class="mt-4">
-                  Se a devolução não aparecer em alguns dias,
+                <p class="mt-2">
+                  Se a devolução não aparecer,
                   <a class="text-link" [href]="whatsappUrl">fale com os noivos no WhatsApp</a>.
                 </p>
               }
-              <a class="btn btn-secondary mt-4" routerLink="/lista-de-presentes"
-                >Escolher outro presente</a
-              >
+              <div class="mt-4 flex flex-col gap-3 sm:items-center">
+                <button type="button" class="btn btn-primary" (click)="startOver()">
+                  Presentear de novo
+                </button>
+                <a class="btn btn-secondary" routerLink="/lista-de-presentes">Voltar à lista</a>
+              </div>
             </div>
           }
         }

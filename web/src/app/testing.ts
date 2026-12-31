@@ -30,26 +30,20 @@ export const TEST_CONFIG: SiteConfig = {
   mapUrl: 'https://example.test/mapa',
 };
 
+/** Foto provisória dos presentes (o mapa de fotos fica em functions/src/catalog/photos.ts). */
+export const PHOTO = '/presentes/provisoria.svg';
+
 export const gift = (over: Partial<PublicGift> = {}): PublicGift => ({
-  id: 'tacas',
-  name: 'Par de taças',
-  imageUrl: '/presentes-exemplo/tacas.svg',
-  priceCents: 12000,
-  quantityTotal: 1,
-  quantityAvailable: 1,
-  status: 'available',
+  id: 'pedido-de-ifood',
+  name: 'Um pedido de iFood',
+  imageUrl: PHOTO,
+  priceCents: 10000,
   ...over,
 });
 
 export const view = (over: Partial<ReservationView> = {}): ReservationView => ({
   state: 'active',
-  gift: {
-    id: 'tacas',
-    name: 'Par de taças',
-    imageUrl: '/presentes-exemplo/tacas.svg',
-    priceCents: 12000,
-  },
-  expiresAt: '2026-12-27T17:35:00.000Z',
+  gift: { id: 'pedido-de-ifood', name: 'Um pedido de iFood', imageUrl: PHOTO, priceCents: 10000 },
   donor: { name: 'Ana', message: 'Felicidades!', email: 'ana@example.com' },
   pix: null,
   lastResult: null,

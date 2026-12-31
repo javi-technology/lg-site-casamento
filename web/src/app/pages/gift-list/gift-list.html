@@ -77,7 +77,6 @@
                   height="300"
                   loading="lazy"
                   class="aspect-[4/3] h-auto w-full bg-surface object-cover"
-                  [class.grayscale-[60%]]="card.gift.status === 'sold_out'"
                 />
                 <div class="flex flex-1 flex-col gap-1 p-4">
                   <h2 class="text-lg leading-snug font-semibold">{{ card.gift.name }}</h2>
@@ -85,7 +84,6 @@
                   @if (card.ownLine) {
                     <p data-testid="minha-reserva" class="font-semibold">{{ card.ownLine }}</p>
                   }
-                  <p data-testid="cota" class="text-ink-muted">{{ card.quota ?? '' }}</p>
                   <div class="mt-auto pt-3">
                     @if (card.own) {
                       <a
@@ -95,38 +93,12 @@
                         >Ver meu pagamento</a
                       >
                     } @else {
-                      @switch (card.gift.status) {
-                        @case ('sold_out') {
-                          <p
-                            data-testid="ja-presenteado"
-                            class="flex min-h-12 items-center gap-2 font-semibold"
-                          >
-                            <svg
-                              aria-hidden="true"
-                              viewBox="0 0 20 20"
-                              width="20"
-                              height="20"
-                              fill="currentColor"
-                              class="shrink-0 text-success"
-                            >
-                              <path
-                                fill-rule="evenodd"
-                                d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.7-9.3a1 1 0 0 0-1.4-1.4L9 10.6 7.7 9.3a1 1 0 0 0-1.4 1.4l2 2a1 1 0 0 0 1.4 0l4-4Z"
-                                clip-rule="evenodd"
-                              />
-                            </svg>
-                            Já presenteado
-                          </p>
-                        }
-                        @case ('available') {
-                          <a
-                            class="btn btn-primary w-full!"
-                            [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
-                            [attr.aria-label]="card.accessibleName"
-                            >Presentear</a
-                          >
-                        }
-                      }
+                      <a
+                        class="btn btn-primary w-full!"
+                        [routerLink]="['/lista-de-presentes', card.gift.id, 'presentear']"
+                        [attr.aria-label]="card.accessibleName"
+                        >Presentear</a
+                      >
                     }
                   </div>
                 </div>

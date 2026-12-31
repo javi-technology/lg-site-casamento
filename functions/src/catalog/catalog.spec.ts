@@ -71,13 +71,14 @@ describe('fotos dos presentes (#24)', () => {
     expect(svg).not.toMatch(/<text|<script|href=/i);
   });
 
-  it('nenhum outro arquivo do código cita caminho de foto de presente', () => {
+  it('nenhum outro arquivo do código cita caminho de foto de presente (fora testes)', () => {
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = resolve(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else if (/\.ts$/.test(entry.name) && !/\.spec\.ts$/.test(entry.name)) {
+        if (entry.isDirectory()) {
+          if (entry.name !== 'testing') walk(path);
+        } else if (/\.ts$/.test(entry.name) && !/(\.spec|^testing)\.ts$/.test(entry.name)) {
           if (readFileSync(path, 'utf8').includes('/presentes/')) offenders.push(path);
         }
       }

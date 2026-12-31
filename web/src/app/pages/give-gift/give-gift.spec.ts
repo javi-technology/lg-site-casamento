@@ -19,10 +19,7 @@ import { TEST_CONFIG, deferred, gift, normalize, text, view } from '../../testin
 import { GiveGiftPage } from './give-gift';
 
 const START = Date.parse('2026-12-27T17:20:00.000Z');
-const EXPIRES = '2026-12-27T17:35:00.000Z';
 const KEY_STORAGE = 'lg-presentes-reservas';
-const hhmm = (iso: string) =>
-  new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 class FakeClock {
   t = START;
@@ -98,7 +95,6 @@ const CARD_SUBMIT: BrickSubmitData = {
 };
 const PIX_VIEW = view({
   state: 'pix_pending',
-  expiresAt: '2026-12-27T17:51:00.000Z',
   pix: {
     qrCode: '00020126580014br.gov.bcb.pix0136exemplo',
     qrCodeBase64: 'iVBORw0KGgo=',
@@ -129,7 +125,7 @@ describe('GiveGiftPage (Presentear)', () => {
     }
   }
 
-  async function render(giftId = 'tacas') {
+  async function render(giftId = 'pedido-de-ifood') {
     TestBed.configureTestingModule({
       imports: [GiveGiftPage],
       providers: [
@@ -207,14 +203,14 @@ describe('GiveGiftPage (Presentear)', () => {
     api = {
       listGifts: vi
         .fn()
-        .mockResolvedValue([gift(), gift({ id: 'xicaras', name: 'Jogo de xícaras' })]),
+        .mockResolvedValue([gift(), gift({ id: 'robo-aspirador', name: 'Robô aspirador' })]),
       config: vi.fn().mockResolvedValue({
         publicKey: 'TEST-pk',
         donorFields: { name: true, message: true },
-        durations: { reservationMinutes: 15, pixMinutes: 31 },
+        durations: { pixMinutes: 31 },
       }),
-      reserve: vi.fn().mockResolvedValue(view({ expiresAt: EXPIRES })),
-      status: vi.fn().mockResolvedValue(view({ expiresAt: EXPIRES })),
+      reserve: vi.fn().mockResolvedValue(view()),
+      status: vi.fn().mockResolvedValue(view()),
       cancel: vi.fn().mockResolvedValue(view({ state: 'cancelled' })),
       pay: vi.fn().mockResolvedValue(view({ state: 'approved' })),
     };
@@ -235,9 +231,9 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(text(page.querySelector('h1'))).toBe('Presentear');
       const summary = page.querySelector('[data-testid="resumo"]');
       expect(summary?.querySelector('img')?.getAttribute('alt')).toBe('');
-      expect(text(summary)).toContain('Par de taças');
-      expect(text(summary)).toContain('R$ 120,00');
-      expect(text(summary)).toContain('Você está presenteando 1 unidade');
+      expect(text(summary)).toContain('Um pedido de iFood');
+      expect(text(summary)).toContain('R$ 100,00');
+      expect(text(summary)).not.toMatch(/unidade|Reservado|reserva/i);
       expect(byText('h2', 'Seus dados')).toBeDefined();
       expect(field('Seu nome').required).toBe(true);
       expect(field('Mensagem para os noivos (opcional)').maxLength).toBe(200);
@@ -273,19 +269,10 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(api.reserve).not.toHaveBeenCalled();
     });
 
-    it('avisa quanto tempo a reserva dura, a partir das durações do servidor', async () => {
+    it('sem cota (#24): não fala em reserva, prazo nem esgotado', async () => {
       await render();
-      expect(text(page)).toContain('Reservamos este presente por 15 minutos (31 com Pix).');
 
-      fixture.destroy();
-      TestBed.resetTestingModule();
-      api.config.mockResolvedValue({
-        publicKey: 'pk',
-        donorFields: { name: true, message: true },
-        durations: { reservationMinutes: 20, pixMinutes: 45 },
-      });
-      await render();
-      expect(text(page)).toContain('Reservamos este presente por 20 minutos (45 com Pix).');
+      expect(text(page)).not.toMatch(/Reservamos|Reservado|minutos|esgot|escolhido por outra/i);
     });
 
     it('põe "Só os noivos veem…" logo abaixo do campo de mensagem', async () => {
@@ -315,7 +302,7 @@ describe('GiveGiftPage (Presentear)', () => {
       api.config.mockResolvedValue({
         publicKey: 'pk',
         donorFields: { name: false, message: false },
-        durations: { reservationMinutes: 15, pixMinutes: 31 },
+        durations: { pixMinutes: 31 },
       });
       await render();
 
@@ -328,10 +315,10 @@ describe('GiveGiftPage (Presentear)', () => {
 
       await continueToPayment();
 
-      const key = storedKeys()['tacas'];
+      const key = storedKeys()['pedido-de-ifood'];
       expect(key).toMatch(/^[0-9a-f-]{36}$/);
       expect(api.reserve).toHaveBeenCalledWith({
-        giftId: 'tacas',
+        giftId: 'pedido-de-ifood',
         clientKey: key,
         name: 'Ana',
         message: 'Felicidades!',
@@ -340,46 +327,17 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(brick.mounts).toHaveLength(1);
       expect(brick.last).toMatchObject({
         publicKey: 'TEST-pk',
-        amountCents: 12000,
+        amountCents: 10000,
         email: 'ana@example.com',
       });
     });
 
-    it('reservado por outra pessoa: avisa sem cobrar, com "Tentar de novo" e "Escolher outro presente"', async () => {
-      api.reserve.mockRejectedValueOnce(new ApiError(409, 'reserved_by_other'));
-      await render();
+    it('mesmo presente já pago por outras pessoas: o formulário abre normalmente', async () => {
+      await render('robo-aspirador');
 
+      expect(byText('h2', 'Seus dados')).toBeDefined();
       await continueToPayment();
-
-      expect(text(page)).toContain(
-        'Alguém está pagando por este presente agora. Nada foi cobrado. Tente de novo mais tarde.',
-      );
-      expect(link('Escolher outro presente')?.getAttribute('href')).toBe('/lista-de-presentes');
-      await click(button('Tentar de novo'));
-      expect(api.reserve).toHaveBeenCalledTimes(2);
       expect(brick.mounts).toHaveLength(1);
-    });
-
-    it('esgotado de vez: avisa sem cobrar e oferece só "Escolher outro presente"', async () => {
-      api.reserve.mockRejectedValueOnce(new ApiError(409, 'sold_out'));
-      await render();
-
-      await continueToPayment();
-
-      expect(text(page)).toContain(
-        'Este presente acabou de ser escolhido por outra pessoa. Nada foi cobrado.',
-      );
-      expect(link('Escolher outro presente')).toBeDefined();
-      expect(button('Tentar de novo')).toBeUndefined();
-      expect(storedKeys()['tacas']).toBeUndefined();
-    });
-
-    it('presente já esgotado ao abrir: mostra o aviso direto', async () => {
-      api.listGifts.mockResolvedValue([gift({ quantityAvailable: 0, status: 'sold_out' })]);
-      await render();
-
-      expect(text(page)).toContain('Este presente acabou de ser escolhido por outra pessoa.');
-      expect(page.querySelector('form')).toBeNull();
     });
   });
 
@@ -423,7 +381,7 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(brick.mounts).toHaveLength(2);
     });
 
-    it('"Alterar meus dados" volta ao passo 1 com tudo preenchido e sem perder a reserva', async () => {
+    it('"Alterar meus dados" volta ao passo 1 com tudo preenchido e sem perder o pedido', async () => {
       await atPayment();
 
       await click(button('Alterar meus dados'));
@@ -432,65 +390,34 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(field('Seu nome').value).toBe('Ana');
       expect(field('E-mail').value).toBe('ana@example.com');
       expect(api.cancel).not.toHaveBeenCalled();
-      expect(text(page)).toContain('Reservado para você até');
       await fill({ name: 'Ana Lima' });
       await click(button('Continuar para o pagamento'));
       expect(api.reserve).toHaveBeenLastCalledWith(
-        expect.objectContaining({ clientKey: storedKeys()['tacas'], name: 'Ana Lima' }),
+        expect.objectContaining({ clientKey: storedKeys()['pedido-de-ifood'], name: 'Ana Lima' }),
       );
     });
   });
 
-  describe('contador da reserva', () => {
-    it('mostra o horário e os minutos restantes, sem anunciar a cada mudança', async () => {
+  describe('sem prazo de reserva (#24)', () => {
+    it('não tem contador nem avisos de tempo', async () => {
       await atPayment();
 
-      const counter = page.querySelector('[data-testid="contador"]');
-      expect(text(counter)).toBe(`Reservado para você até ${hhmm(EXPIRES)} (faltam 15 min)`);
-      expect(counter?.getAttribute('aria-live')).toBe('off');
-      clock.advance(4 * 60_000);
+      expect(page.querySelector('[data-testid="contador"]')).toBeNull();
+      clock.advance(20 * 60_000);
       await settle();
-      expect(text(counter)).toContain('(faltam 11 min)');
-      expect(statusTexts().join(' ')).not.toContain('Faltam');
+      expect(statusTexts().join(' ')).not.toMatch(/Faltam?|reserva/i);
     });
 
-    it('logo depois de reservar mostra 15 min, mesmo entre dois tiques do relógio', async () => {
-      await render();
-      clock.t += 900;
-      api.reserve.mockResolvedValue(
-        view({ expiresAt: new Date(clock.t + 15 * 60_000).toISOString() }),
-      );
-
-      await continueToPayment();
-
-      expect(text(page.querySelector('[data-testid="contador"]'))).toContain('(faltam 15 min)');
-    });
-
-    it('avisa em role=status só aos 5 minutos e a 1 minuto', async () => {
+    it('o pagamento continua aberto depois de 20 minutos, sem consultar o servidor', async () => {
       await atPayment();
 
-      clock.advance(10 * 60_000);
-      await settle();
-      expect(statusTexts()).toContain('Faltam 5 minutos para a reserva acabar.');
-      clock.advance(4 * 60_000);
-      await settle();
-      expect(statusTexts()).toContain('Falta 1 minuto para a reserva acabar.');
-    });
-
-    it('ao expirar: desmonta o Brick, avisa sem cobrança e "Tentar de novo" volta ao passo 1 com os dados', async () => {
-      await atPayment();
-      api.status.mockResolvedValue(view({ state: 'expired', expiresAt: null }));
-
-      clock.advance(15 * 60_000);
+      clock.advance(20 * 60_000);
       await settle();
 
-      expect(brick.unmounts).toBe(1);
-      expect(text(page)).toContain('O tempo da reserva acabou. Nada foi cobrado.');
-      expect(page.querySelector('#pagamento-brick')).toBeNull();
-      await click(button('Tentar de novo'));
-      expect(field('Seu nome').value).toBe('Ana');
-      expect(field('Mensagem para os noivos (opcional)').value).toBe('Felicidades!');
-      expect(storedKeys()['tacas']).toBeUndefined();
+      expect(page.querySelector('#pagamento-brick')).not.toBeNull();
+      expect(brick.unmounts).toBe(0);
+      expect(api.status).not.toHaveBeenCalled();
+      expect(text(page)).not.toContain('acabou');
     });
   });
 
@@ -512,7 +439,7 @@ describe('GiveGiftPage (Presentear)', () => {
 
     it('manda só o token, a bandeira, o emissor e o pagador; nada de cartão no navegador', async () => {
       await atPayment();
-      const key = storedKeys()['tacas'];
+      const key = storedKeys()['pedido-de-ifood'];
 
       await brick.submit(CARD_SUBMIT);
       await settle();
@@ -548,13 +475,11 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(link('Voltar à lista')?.getAttribute('href')).toBe('/lista-de-presentes');
       expect(link('Confirmar presença')?.getAttribute('href')).toBe('/confirmar-presenca');
       expect(brick.unmounts).toBe(1);
-      expect(storedKeys()['tacas']).toBeUndefined();
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
     });
 
     it('recusado: aviso com foco no título, dados intactos e "Tentar de novo" remonta o Brick', async () => {
-      api.pay.mockResolvedValue(
-        view({ state: 'active', lastResult: 'rejected', expiresAt: EXPIRES }),
-      );
+      api.pay.mockResolvedValue(view({ state: 'active', lastResult: 'rejected' }));
       await atPayment();
 
       await brick.submit(CARD_SUBMIT);
@@ -567,23 +492,22 @@ describe('GiveGiftPage (Presentear)', () => {
       );
       expect(text(page)).not.toMatch(/cc_rejected|motivo/i);
       expect(brick.unmounts).toBe(1);
-      expect(text(page)).toContain('Reservado para você até');
       await click(button('Tentar de novo'));
       expect(brick.mounts).toHaveLength(2);
       expect(brick.last?.email).toBe('ana@example.com');
     });
 
-    it('em análise: some o pagamento, mantém a reserva e mostra "Voltar à lista" e o WhatsApp', async () => {
-      api.pay.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
+    it('em análise: some o pagamento e mostra "Voltar à lista" e o WhatsApp', async () => {
+      api.pay.mockResolvedValue(view({ state: 'in_process' }));
       await atPayment();
 
       await brick.submit(CARD_SUBMIT);
       await settle();
 
       expect(text(page)).toContain(
-        'Pagamento em análise. Não pague de novo. O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e navegador. O presente fica reservado para você até lá.',
+        'Pagamento em análise. Não pague de novo. O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e navegador.',
       );
-      expect(text(page)).not.toMatch(/e-mail/i);
+      expect(text(page)).not.toMatch(/e-mail|reservado/i);
       expect(page.querySelector('#pagamento-brick')).toBeNull();
       expect(link('Voltar à lista')).toBeDefined();
       expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
@@ -609,59 +533,31 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(byText('h2', 'Presente confirmado!')).toBeDefined();
     });
 
-    it('Pix pago tarde com a cota acabada: avisa a devolução, nunca "nada foi cobrado"', async () => {
-      api.pay.mockResolvedValue(view({ state: 'refund', expiresAt: null }));
+    it('sem cota, nunca diz que o presente foi escolhido por outra pessoa', async () => {
       await atPayment();
 
       await brick.submit(PIX_SUBMIT);
       await settle();
 
-      expect(text(page)).toContain(
-        'Este presente acabou de ser escolhido por outra pessoa. Vamos devolver o valor pelo mesmo meio de pagamento.',
-      );
-      expect(text(page)).not.toContain('Nada foi cobrado');
-      expect(alertText()).toContain('Vamos devolver o valor pelo mesmo meio de pagamento.');
-      expect(text(page)).not.toMatch(/e-mail/i);
-      expect(text(page)).not.toContain('Dúvidas?');
-      expect(text(page)).toContain(
-        'Se a devolução não aparecer em alguns dias, fale com os noivos no WhatsApp.',
-      );
-      expect(link('fale com os noivos no WhatsApp')?.getAttribute('href')).toBe(
-        'https://wa.me/5511900000000',
-      );
+      expect(text(page)).not.toMatch(/escolhido por outra pessoa|Vamos devolver/);
     });
 
     it.each([
       ['aprovado', view({ state: 'approved' })],
-      ['estorno', view({ state: 'refund', expiresAt: null })],
-      ['em análise', view({ state: 'in_process', expiresAt: null })],
+      ['devolvido', view({ state: 'refunded' })],
+      ['em análise', view({ state: 'in_process' })],
     ])('no estado final "%s", o resumo fica só com foto, nome e preço', async (_caso, result) => {
       api.pay.mockResolvedValue(result);
       await atPayment();
-      expect(text(page.querySelector('[data-testid="resumo"]'))).toContain(
-        'Você está presenteando 1 unidade',
-      );
 
       await brick.submit(CARD_SUBMIT);
       await settle();
 
-      const summary = text(page.querySelector('[data-testid="resumo"]'));
-      expect(summary).toContain('Par de taças');
-      expect(summary).toContain('R$ 120,00');
-      expect(summary).not.toContain('Você está presenteando');
-    });
-
-    it.each([
-      ['esgotado', 'sold_out'],
-      ['reservado por outra pessoa', 'reserved_by_other'],
-    ])('no aviso de %s, o resumo fica só com foto, nome e preço', async (_caso, code) => {
-      api.reserve.mockRejectedValueOnce(new ApiError(409, code));
-      await render();
-      await continueToPayment();
-
-      expect(text(page.querySelector('[data-testid="resumo"]'))).not.toContain(
-        'Você está presenteando',
-      );
+      const summary = page.querySelector('[data-testid="resumo"]');
+      expect([...(summary?.querySelectorAll('p') ?? [])].map((p) => text(p))).toEqual([
+        'Um pedido de iFood',
+        'R$ 100,00',
+      ]);
     });
   });
 
@@ -679,7 +575,7 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(brick.unmounts).toBe(1);
       expect(byText('h2', 'Pague com Pix')).toBeDefined();
       const qr = page.querySelector('img[data-testid="qr-pix"]') as HTMLImageElement;
-      expect(normalize(qr.alt)).toBe('QR Code do Pix de R$ 120,00');
+      expect(normalize(qr.alt)).toBe('QR Code do Pix de R$ 100,00');
       expect(qr.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
       expect(Number(qr.getAttribute('width'))).toBeGreaterThanOrEqual(200);
       expect(Number(qr.getAttribute('width'))).toBeLessThanOrEqual(240);
@@ -692,18 +588,18 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(statusTexts()).toContain('Aguardando o pagamento');
       expect(button('Já paguei')).toBeUndefined();
       expect(text(page)).not.toMatch(/cartão/i);
-      expect(text(page.querySelector('[data-testid="contador"]'))).toContain(
-        hhmm(PIX_VIEW.expiresAt ?? ''),
-      );
     });
 
-    it('diz quanto o Pix vale logo depois do contador, sem repetir o horário', async () => {
+    it('diz no resumo quanto o Pix vale, sem contador de reserva', async () => {
       await atPix();
 
-      const counter = page.querySelector('[data-testid="contador"]');
-      expect(text(counter?.nextElementSibling)).toBe('O Pix vale por 31 minutos.');
       const summary = page.querySelector('[data-testid="resumo"]');
-      expect(text(summary).split(hhmm(PIX_VIEW.pix?.expiresAt ?? '')).length).toBe(2);
+      expect([...(summary?.querySelectorAll('p') ?? [])].map((p) => text(p))).toEqual([
+        'Um pedido de iFood',
+        'R$ 100,00',
+        'O Pix vale por 31 minutos.',
+      ]);
+      expect(page.querySelector('[data-testid="contador"]')).toBeNull();
     });
 
     it('"Aguardando o pagamento" vem logo abaixo do título "Pague com Pix"', async () => {
@@ -760,9 +656,7 @@ describe('GiveGiftPage (Presentear)', () => {
     it('Pix vencido: "Gerar novo Pix" aparece só depois do vencimento e remonta o Brick para pedir o CPF', async () => {
       await atPix();
       expect(button('Gerar novo Pix')).toBeUndefined();
-      api.status.mockResolvedValue(
-        view({ state: 'active', lastResult: 'pix_expired', expiresAt: EXPIRES }),
-      );
+      api.status.mockResolvedValue(view({ state: 'active', lastResult: 'pix_expired' }));
 
       clock.advance(5_000);
       await settle();
@@ -791,45 +685,44 @@ describe('GiveGiftPage (Presentear)', () => {
       localStorage.setItem(
         KEY_STORAGE,
         JSON.stringify({
-          tacas: { key: '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a', savedAt: Date.now() },
+          'pedido-de-ifood': { key: '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a', savedAt: Date.now() },
         }),
       );
     });
 
-    it('com pagamento em andamento: pergunta se continua, com o contador', async () => {
+    it('com pagamento em andamento: pergunta se continua, sem contador', async () => {
       api.status.mockResolvedValue(PIX_VIEW);
       await render();
 
       expect(api.status).toHaveBeenCalledWith('0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a');
       expect(text(page)).toContain('Você tem um pagamento em andamento para este presente.');
-      expect(text(page.querySelector('[data-testid="contador"]'))).toContain(
-        'Reservado para você até',
-      );
+      expect(page.querySelector('[data-testid="contador"]')).toBeNull();
+      expect(button('Cancelar reserva')).toBeUndefined();
 
       await click(button('Continuar pagando'));
       expect(byText('h2', 'Pague com Pix')).toBeDefined();
     });
 
-    it('"Cancelar reserva" cancela no servidor e volta ao passo 1 com os dados', async () => {
-      api.status.mockResolvedValue(view({ expiresAt: EXPIRES }));
+    it('"Cancelar pagamento" cancela no servidor e volta ao passo 1 com os dados', async () => {
+      api.status.mockResolvedValue(view());
       await render();
 
-      await click(button('Cancelar reserva'));
+      await click(button('Cancelar pagamento'));
 
       expect(api.cancel).toHaveBeenCalledWith('0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a');
       expect(field('Seu nome').value).toBe('Ana');
-      expect(storedKeys()['tacas']).toBeUndefined();
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
     });
 
     it('com cartão em análise: mostra a análise direto', async () => {
-      api.status.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
+      api.status.mockResolvedValue(view({ state: 'in_process' }));
       await render();
 
       expect(text(page)).toContain(
-        'Pagamento em análise. Não pague de novo. O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e navegador. O presente fica reservado para você até lá.',
+        'Pagamento em análise. Não pague de novo. O resultado aparece aqui quando você voltar a esta página, neste mesmo aparelho e navegador.',
       );
       expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
-      expect(storedKeys()['tacas']).toBe('0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a');
+      expect(storedKeys()['pedido-de-ifood']).toBe('0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a');
     });
 
     it('com o pagamento aprovado enquanto estava fora: mostra a confirmação e esquece a chave', async () => {
@@ -838,55 +731,40 @@ describe('GiveGiftPage (Presentear)', () => {
 
       expect(byText('h2', 'Presente confirmado!')).toBeDefined();
       expect(text(page)).toContain('Guarde esta tela como comprovante.');
-      expect(storedKeys()['tacas']).toBeUndefined();
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
     });
 
-    it('com a análise recusada enquanto estava fora: avisa, esquece a chave e deixa tentar de novo', async () => {
-      api.status.mockResolvedValue(view({ state: 'expired', lastResult: 'rejected' }));
+    it('com a análise recusada enquanto estava fora: avisa e deixa tentar de novo com a mesma chave', async () => {
+      api.status.mockResolvedValue(view({ state: 'active', lastResult: 'rejected' }));
       await render();
 
-      expect(text(page)).toContain(
-        'O pagamento não foi aprovado e a reserva foi liberada. Nada foi cobrado. Você pode tentar com outro cartão ou com o Pix.',
+      expect(byText('h2', 'O pagamento não foi aprovado.')).toBeDefined();
+      expect(text(page)).not.toMatch(/liberada|reserva/i);
+      expect(storedKeys()['pedido-de-ifood']).toBe('0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a');
+      await click(button('Tentar de novo'));
+      expect(brick.mounts).toHaveLength(1);
+    });
+
+    it('com o pagamento devolvido pelo Mercado Pago: avisa, esquece a chave e deixa presentear de novo', async () => {
+      api.status.mockResolvedValue(view({ state: 'refunded' }));
+      await render();
+
+      expect(text(page)).toContain('Seu pagamento foi devolvido pelo Mercado Pago.');
+      expect(text(page)).not.toContain('Nada foi cobrado');
+      expect(link('fale com os noivos no WhatsApp')?.getAttribute('href')).toBe(
+        'https://wa.me/5511900000000',
       );
-      expect(storedKeys()['tacas']).toBeUndefined();
-      const retry = button('Tentar de novo');
-      const other = link('Escolher outro presente');
-      expect(other?.getAttribute('href')).toBe('/lista-de-presentes');
-      expect(other?.className).toContain('btn-secondary');
-      expect(
-        retry && other && retry.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      await click(retry);
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
+      await click(button('Presentear de novo'));
       expect(byText('h2', 'Seus dados')).toBeDefined();
-      expect(field('Seu nome').value).toBe('Ana');
     });
 
-    it.each([
-      [
-        'reserved_by_other',
-        'Alguém está pagando por este presente agora. Nada foi cobrado. Tente de novo mais tarde.',
-      ],
-      ['sold_out', 'Este presente acabou de ser escolhido por outra pessoa. Nada foi cobrado.'],
-    ])(
-      'análise recusada e, ao tentar de novo, %s: mostra o texto já aprovado',
-      async (code, message) => {
-        api.status.mockResolvedValue(view({ state: 'expired', lastResult: 'rejected' }));
-        api.reserve.mockRejectedValue(new ApiError(409, code));
-        await render();
-
-        await click(button('Tentar de novo'));
-        await continueToPayment();
-
-        expect(text(page)).toContain(message);
-      },
-    );
-
-    it('com a reserva vencida sem pagamento: começa do passo 1', async () => {
-      api.status.mockResolvedValue(view({ state: 'expired' }));
+    it('com o pedido cancelado: começa do passo 1', async () => {
+      api.status.mockResolvedValue(view({ state: 'cancelled' }));
       await render();
 
       expect(byText('h2', 'Seus dados')).toBeDefined();
-      expect(storedKeys()['tacas']).toBeUndefined();
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
     });
 
     it('com chave que o servidor não conhece: esquece a chave e começa do passo 1', async () => {
@@ -894,7 +772,7 @@ describe('GiveGiftPage (Presentear)', () => {
       await render();
 
       expect(byText('h2', 'Seus dados')).toBeDefined();
-      expect(storedKeys()['tacas']).toBeUndefined();
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
     });
   });
 
