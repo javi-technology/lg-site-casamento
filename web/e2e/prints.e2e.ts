@@ -102,6 +102,17 @@ for (const width of [320, 360, 390, 1440]) {
       await shot(page, 'erro', width);
     });
 
+    test('Presentear: o Brick não carrega', async ({ page }) => {
+      await mockApi(page);
+      await mockMercadoPagoSdk(page, { fail: true });
+      await page.goto(GIVE);
+      await fill(page);
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'Não foi possível abrir o pagamento' }),
+      ).toBeVisible();
+      await shot(page, 'brick-erro', width);
+    });
+
     test('Presentear: seus dados, com erro de campo', async ({ page }) => {
       await mockApi(page);
       await page.goto(GIVE);

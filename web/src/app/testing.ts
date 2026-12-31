@@ -13,13 +13,14 @@ export function normalize(value: string | null | undefined): string {
 }
 
 /**
- * Frase com o link do WhatsApp: devolve o texto do parágrafo e o trecho sem quebra que prende o
- * ponto final ao link (para o ponto nunca ficar sozinho numa linha).
+ * Frase com o link do WhatsApp: devolve o texto do parágrafo e o do link. O ponto final fica dentro
+ * do link, para nunca ficar sozinho numa linha, e não há trecho sem quebra que estoure o alerta.
  */
 export function whatsappSentence(link: Element | null | undefined) {
   return {
     sentence: text(link?.closest('p')),
-    unbroken: text(link?.closest('.whitespace-nowrap')),
+    link: text(link),
+    nowrap: link?.closest('p')?.querySelector('.whitespace-nowrap') != null,
   };
 }
 

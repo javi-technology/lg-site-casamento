@@ -91,7 +91,11 @@ describe('GiftListPage', () => {
       const { page } = await render();
 
       const link = page.querySelector('footer a');
-      expect(text(link)).toBe('Fale com os noivos no WhatsApp');
+      expect(whatsappSentence(link)).toEqual({
+        sentence: 'Dúvidas? Fale com os noivos no WhatsApp.',
+        link: 'Fale com os noivos no WhatsApp.',
+        nowrap: false,
+      });
       expect(link?.getAttribute('href')).toBe('https://wa.me/5511900000000');
     });
   });
@@ -183,7 +187,8 @@ describe('GiftListPage', () => {
       const again = page.querySelector('[role="alert"]');
       expect(whatsappSentence(again?.querySelector('a'))).toEqual({
         sentence: 'Se continuar, fale com os noivos no WhatsApp.',
-        unbroken: 'fale com os noivos no WhatsApp.',
+        link: 'fale com os noivos no WhatsApp.',
+        nowrap: false,
       });
     });
 

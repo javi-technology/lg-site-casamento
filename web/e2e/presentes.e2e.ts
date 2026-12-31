@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   GIFTS,
   mockApi,
@@ -87,6 +87,45 @@ for (const width of WIDTHS) {
     await expect(page.getByRole('heading', { name: 'Pague com Pix' })).toBeVisible();
     await expectSoundLayout(page, 'pix');
   });
+}
+
+/**
+ * A frase do WhatsApp cabe no alerta: nada passa da borda e nenhum ponto final fica sozinho no
+ * começo de uma linha (o ponto é comparado com o caractere visível anterior).
+ */
+async function expectWhatsappSentenceFits(alert: Locator) {
+  const box = await alert.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(box.scroll).toBeLessThanOrEqual(box.client);
+  const orphans = await alert.evaluate((el) => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let prev: { node: Text; i: number } | null = null;
+    const top = (node: Text, i: number) => {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      return Math.round(range.getBoundingClientRect().top);
+    };
+    for (
+      let node = walker.nextNode() as Text | null;
+      node;
+      node = walker.nextNode() as Text | null
+    ) {
+      for (let i = 0; i < node.data.length; i++) {
+        if (/\s/.test(node.data.charAt(i))) continue;
+        if (
+          node.data.charAt(i) === '.' &&
+          prev &&
+          Math.abs(top(node, i) - top(prev.node, prev.i)) > 12
+        ) {
+          found.push(node.data);
+        }
+        prev = { node, i };
+      }
+    }
+    return found;
+  });
+  expect(orphans).toEqual([]);
 }
 
 test.describe('grade da lista', () => {
@@ -229,19 +268,17 @@ test.describe('estados da lista', () => {
   });
 
   for (const width of [320, 360]) {
-    test(`erro em ${String(width)} px: o ponto final não fica sozinho depois do link do WhatsApp`, async ({
+    test(`erro em ${String(width)} px: o link do WhatsApp leva o ponto final e nada estoura o alerta`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await mockApi(page, { gifts: 'error' });
       await page.goto(LIST);
       await page.getByRole('button', { name: 'Tentar de novo' }).click();
-      const link = page.getByRole('alert').getByRole('link');
-      await expect(link).toHaveText('fale com os noivos no WhatsApp');
+      const alert = page.getByRole('alert');
+      await expect(alert.getByRole('link')).toHaveText('fale com os noivos no WhatsApp.');
 
-      const tail = link.locator('xpath=ancestor::span[contains(@class, "whitespace-nowrap")]');
-      await expect(tail).toHaveText('fale com os noivos no WhatsApp.');
-      expect(await tail.evaluate((el) => el.getClientRects().length)).toBe(1);
+      await expectWhatsappSentenceFits(alert);
     });
   }
 
@@ -280,6 +317,20 @@ test.describe('Presentear', () => {
       'Não foi possível abrir o pagamento. Nada foi cobrado. Tente de novo.',
     );
     await expectSoundLayout(page, 'brick com erro');
+  });
+
+  test('o alerta do Brick em 320 px: o link do WhatsApp leva o ponto final e nada estoura', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await mockApi(page);
+    await mockMercadoPagoSdk(page, { fail: true });
+    await page.goto(GIVE);
+    await fillDetails(page);
+    const alert = page.getByRole('alert').filter({ hasText: 'Não foi possível abrir o pagamento' });
+    await expect(alert.getByRole('link')).toHaveText('fale com os noivos no WhatsApp.');
+
+    await expectWhatsappSentenceFits(alert);
   });
 
   test('na lista, quem tem o próprio pagamento vê o seu estado e "Ver meu pagamento"', async ({
