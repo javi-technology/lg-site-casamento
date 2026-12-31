@@ -1,52 +1,99 @@
+import { GIFT_CATALOG, type GiftId } from '../catalog/gifts';
+import { GIFT_PHOTOS } from '../catalog/photos';
 import { giftCatalogProblems, parseCatalogCheckArgs, type GiftDoc } from './gift-catalog';
 
-// Trava do catálogo real (issue #12): o deploy não publica a lista de presentes (#6) vazia, com os
-// presentes de exemplo ou com itens incompletos. Só cita ids, nunca outros dados.
+// Trava do catálogo real (issues #12 e #24): com a flag da #20 ligada, o deploy só passa com os 20
+// presentes da #24 no Firestore, com nomes e valores exatos e as fotos definitivas de
+// catalog/photos.ts. Só cita ids, nunca outros dados.
 
-function gift(id: string, data: Record<string, unknown> = {}): GiftDoc {
-  return {
+/** Fotos definitivas fictícias: o mapa real ainda é provisório. */
+const FINAL_PHOTOS = Object.fromEntries(
+  GIFT_CATALOG.map((g) => [g.id, `/presentes/${g.id}.jpg`]),
+) as Record<GiftId, string>;
+
+/** Os 20 presentes como devem estar no Firestore, com as fotos definitivas. */
+function realCatalog(): GiftDoc[] {
+  return GIFT_CATALOG.map(({ id, name, priceCents, order }) => ({
     id,
-    data: {
-      name: 'Jogo de panelas',
-      imageUrl: 'https://lara-e-greg.web.app/presentes/panelas.jpg',
-      priceCents: 45000,
-      quantityTotal: 2,
-      quantityRemaining: 2,
-      quantityReserved: 0,
-      order: 1,
-      ...data,
-    },
-  };
+    data: { name, priceCents, order, imageUrl: FINAL_PHOTOS[id] },
+  }));
+}
+
+function withGift(id: string, data: Record<string, unknown>): GiftDoc[] {
+  return realCatalog().map((g) => (g.id === id ? { id, data: { ...g.data, ...data } } : g));
 }
 
 describe('giftCatalogProblems', () => {
-  it('aceita um catálogo real completo', () => {
-    expect(
-      giftCatalogProblems([gift('panelas'), gift('tacas', { imageUrl: '/presentes/tacas.jpg' })]),
-    ).toEqual([]);
+  it('aceita os 20 presentes da #24 com as fotos definitivas do mapa', () => {
+    expect(giftCatalogProblems(realCatalog(), FINAL_PHOTOS)).toEqual([]);
   });
 
-  it('aceita presente esgotado (restante 0, nada reservado) e reservado até o restante', () => {
-    expect(
-      giftCatalogProblems([
-        gift('esgotado', { quantityRemaining: 0, quantityReserved: 0 }),
-        gift('reservado', { quantityRemaining: 2, quantityReserved: 2, order: 2.5 }),
-      ]),
-    ).toEqual([]);
+  it('não exige quantidade e ignora campos de cota antigos', () => {
+    const gifts = realCatalog().map((g) => ({
+      id: g.id,
+      data: { ...g.data, quantityTotal: 1, quantityRemaining: 0, quantityReserved: 0 },
+    }));
+    expect(giftCatalogProblems(gifts, FINAL_PHOTOS)).toEqual([]);
+  });
+
+  it('recusa a foto provisória (o mapa de fotos de hoje)', () => {
+    const gifts = GIFT_CATALOG.map(({ id, name, priceCents, order }) => ({
+      id,
+      data: { name, priceCents, order, imageUrl: GIFT_PHOTOS[id] },
+    }));
+
+    const problems = giftCatalogProblems(gifts);
+
+    expect(problems).toHaveLength(20);
+    expect(problems[0]).toBe('gifts/pedido-de-ifood: foto provisória; troque pela definitiva.');
+  });
+
+  it('recusa foto diferente da do mapa catalog/photos.ts', () => {
+    const problems = giftCatalogProblems(
+      withGift('robo-aspirador', { imageUrl: '/presentes/outro.jpg' }),
+      FINAL_PHOTOS,
+    );
+    expect(problems).toEqual([
+      'gifts/robo-aspirador: imageUrl diferente da foto em functions/src/catalog/photos.ts.',
+    ]);
   });
 
   it('recusa o catálogo vazio', () => {
-    expect(giftCatalogProblems([]).join('\n')).toContain('vazio');
+    expect(giftCatalogProblems([], FINAL_PHOTOS).join('\n')).toContain('vazio');
+  });
+
+  it('aponta cada presente da #24 que falta no Firestore', () => {
+    const gifts = realCatalog().filter((g) => g.id !== 'lava-e-seca' && g.id !== 'viagem-surpresa');
+    expect(giftCatalogProblems(gifts, FINAL_PHOTOS)).toEqual([
+      'gifts/viagem-surpresa: falta no Firestore.',
+      'gifts/lava-e-seca: falta no Firestore.',
+    ]);
+  });
+
+  it('recusa presente fora do catálogo da #24', () => {
+    const gifts = [...realCatalog(), { id: 'par-de-tacas', data: realCatalog()[0]?.data ?? {} }];
+    expect(giftCatalogProblems(gifts, FINAL_PHOTOS)).toEqual([
+      'gifts/par-de-tacas: fora do catálogo da issue #24.',
+    ]);
+  });
+
+  it.each([
+    ['nome diferente', { name: 'Um pedido de iFood!' }],
+    ['valor diferente', { priceCents: 10001 }],
+  ])('recusa %s do catálogo', (_label, data) => {
+    expect(giftCatalogProblems(withGift('pedido-de-ifood', data), FINAL_PHOTOS)).toEqual([
+      'gifts/pedido-de-ifood: nome ou valor diferente do catálogo da issue #24.',
+    ]);
   });
 
   it.each([
     ['marcado como exemplo', { example: true }],
-    ['com "(exemplo)" no nome', { name: 'Par de taças (Exemplo)' }],
+    ['com "(exemplo)" no nome', { name: 'Robô aspirador (Exemplo)' }],
     ['com imagem de exemplo', { imageUrl: '/presentes-exemplo/tacas.svg' }],
   ])('recusa presente %s', (_label, data) => {
-    const problems = giftCatalogProblems([gift('ok'), gift('par-de-tacas', data)]);
+    const problems = giftCatalogProblems(withGift('robo-aspirador', data), FINAL_PHOTOS);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('par-de-tacas');
+    expect(problems[0]).toContain('robo-aspirador');
     expect(problems[0]).toContain('exemplo');
   });
 
@@ -55,29 +102,22 @@ describe('giftCatalogProblems', () => {
     ['sem imagem', { imageUrl: '' }],
     ['com preço zero', { priceCents: 0 }],
     ['com preço fracionado', { priceCents: 120.5 }],
-    ['sem quantidade', { quantityTotal: 0 }],
-    ['com quantidade como texto', { quantityTotal: '2' }],
     ['sem order (some do orderBy da lista)', { order: undefined }],
     ['com order como texto', { order: '1' }],
     ['com order infinito', { order: Number.POSITIVE_INFINITY }],
-    ['sem quantityRemaining', { quantityRemaining: undefined }],
-    ['com quantityRemaining como texto', { quantityRemaining: '2' }],
-    ['com quantityRemaining negativo', { quantityRemaining: -1 }],
-    ['com quantityRemaining fracionado', { quantityRemaining: 1.5 }],
-    ['com quantityRemaining acima do total', { quantityRemaining: 3 }],
-    ['sem quantityReserved', { quantityReserved: undefined }],
-    ['com quantityReserved como texto', { quantityReserved: '0' }],
-    ['com quantityReserved negativo', { quantityReserved: -1 }],
-    ['com quantityReserved acima do restante', { quantityRemaining: 1, quantityReserved: 2 }],
   ])('recusa presente %s', (_label, data) => {
-    const problems = giftCatalogProblems([gift('incompleto', data)]);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('incompleto');
+    const problems = giftCatalogProblems(withGift('robo-aspirador', data), FINAL_PHOTOS);
+    expect(problems).toEqual([
+      'gifts/robo-aspirador: incompleto (name, imageUrl, priceCents, order).',
+    ]);
   });
 
   it('não repete o nome do presente na mensagem', () => {
-    const problems = giftCatalogProblems([gift('x', { name: 'Taça secreta (exemplo)' })]);
-    expect(problems.join('\n')).not.toContain('secreta');
+    const problems = giftCatalogProblems(
+      withGift('robo-aspirador', { name: 'Robô secreto (exemplo)' }),
+      FINAL_PHOTOS,
+    );
+    expect(problems.join('\n')).not.toContain('secreto');
   });
 });
 

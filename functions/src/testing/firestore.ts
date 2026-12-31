@@ -1,5 +1,6 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { PROVISIONAL_PHOTO } from '../catalog/photos';
 
 /**
  * Firestore do emulador para os testes. Cada arquivo de teste usa um projeto próprio, para que os
@@ -45,7 +46,7 @@ export async function seedGift(db: Firestore, id: string, data: GiftSeed = {}): 
     .doc(id)
     .set({
       name: 'Um pedido de iFood',
-      imageUrl: '/presentes/provisoria.svg',
+      imageUrl: PROVISIONAL_PHOTO,
       priceCents: 10000,
       order: 1,
       ...data,

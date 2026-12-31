@@ -1,22 +1,28 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { emulatorFirestore } from '../testing/firestore';
-import { seedExampleCatalog } from '../seed/example-catalog';
+import { GIFT_CATALOG, type GiftId } from '../catalog/gifts';
+import { seedGiftCatalog } from '../seed/gift-catalog';
 import { readGiftCatalogGate, readGiftCatalogProblems } from './gift-catalog';
 
 const PROJECT = 'demo-gift-catalog-check';
 const SCRIPT = resolve(import.meta.dirname, '../../scripts/check-gift-catalog.ts');
 const { db, clear, close } = emulatorFirestore(PROJECT);
 
-const REAL_GIFT = {
-  name: 'Jogo de panelas',
-  imageUrl: '/presentes/panelas.jpg',
-  priceCents: 45000,
-  quantityTotal: 2,
-  quantityRemaining: 2,
-  quantityReserved: 0,
-  order: 1,
-};
+const SEED_ENV = { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' };
+
+/** Fotos definitivas fictícias: o mapa de fotos de hoje ainda é provisório. */
+const FINAL_PHOTOS = Object.fromEntries(
+  GIFT_CATALOG.map((g) => [g.id, `/presentes/${g.id}.jpg`]),
+) as Record<GiftId, string>;
+
+/** Os 20 presentes no Firestore com as fotos definitivas fictícias. */
+async function seedWithFinalPhotos(): Promise<void> {
+  await seedGiftCatalog(db, SEED_ENV);
+  for (const { id } of GIFT_CATALOG) {
+    await db.doc(`gifts/${id}`).update({ imageUrl: FINAL_PHOTOS[id] });
+  }
+}
 
 /** Roda o script de verdade contra o emulador; o timeout pega conexão que não fecha. */
 function runScript(...args: string[]) {
@@ -36,14 +42,16 @@ describe('readGiftCatalogProblems (Firestore)', () => {
     expect((await readGiftCatalogProblems(db)).join('\n')).toContain('vazio');
   });
 
-  it('recusa o catálogo de exemplo do seed', async () => {
-    await seedExampleCatalog(db, { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' });
-    expect(await readGiftCatalogProblems(db)).toHaveLength(3);
+  it('recusa o seed com as fotos provisórias', async () => {
+    await seedGiftCatalog(db, SEED_ENV);
+    const problems = await readGiftCatalogProblems(db);
+    expect(problems).toHaveLength(20);
+    expect(problems.every((p) => p.includes('foto provisória'))).toBe(true);
   });
 
-  it('aceita presentes reais', async () => {
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
-    expect(await readGiftCatalogProblems(db)).toEqual([]);
+  it('aceita os 20 presentes com as fotos definitivas do mapa', async () => {
+    await seedWithFinalPhotos();
+    expect(await readGiftCatalogProblems(db, FINAL_PHOTOS)).toEqual([]);
   });
 });
 
@@ -54,8 +62,8 @@ describe('readGiftCatalogGate (flag da issue #20)', () => {
     expect(await readGiftCatalogGate(db)).toEqual({ giftsEnabled: false, problems: [] });
   });
 
-  it('com a flag desligada não exige o catálogo nem com o seed de exemplo', async () => {
-    await seedExampleCatalog(db, { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' });
+  it('com a flag desligada não exige o catálogo nem com as fotos provisórias', async () => {
+    await seedGiftCatalog(db, SEED_ENV);
     expect(await readGiftCatalogGate(db)).toEqual({ giftsEnabled: false, problems: [] });
   });
 
@@ -71,16 +79,19 @@ describe('readGiftCatalogGate (flag da issue #20)', () => {
     expect(gate.problems.join('\n')).toContain('vazio');
   });
 
-  it('com a flag ligada recusa o seed de exemplo', async () => {
+  it('com a flag ligada recusa as fotos provisórias: a flag segue protegendo produção', async () => {
     await flagOn();
-    await seedExampleCatalog(db, { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' });
-    expect((await readGiftCatalogGate(db)).problems).toHaveLength(3);
+    await seedGiftCatalog(db, SEED_ENV);
+    expect((await readGiftCatalogGate(db)).problems).toHaveLength(20);
   });
 
-  it('com a flag ligada aceita o catálogo real', async () => {
+  it('com a flag ligada aceita o catálogo real com as fotos definitivas', async () => {
     await flagOn();
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
-    expect(await readGiftCatalogGate(db)).toEqual({ giftsEnabled: true, problems: [] });
+    await seedWithFinalPhotos();
+    expect(await readGiftCatalogGate(db, { photos: FINAL_PHOTOS })).toEqual({
+      giftsEnabled: true,
+      problems: [],
+    });
   });
 });
 
@@ -99,10 +110,10 @@ describe('scripts/check-gift-catalog.ts', () => {
     expect(empty.status).toBe(1);
     expect(empty.output).toContain('vazio');
 
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
-    const ready = runScript('--exigir');
-    expect(ready.output).toContain('pronto para publicar');
-    expect(ready.status).toBe(0);
+    await seedGiftCatalog(db, SEED_ENV);
+    const provisional = runScript('--exigir');
+    expect(provisional.output).toContain('foto provisória');
+    expect(provisional.status).toBe(1);
   });
 
   it('aceita --exigir antes do projeto', () => {
@@ -138,13 +149,14 @@ describe('scripts/check-gift-catalog.ts', () => {
     expect(result.output).toContain('vazio');
   });
 
-  it('sai com 0 e encerra as conexões quando o catálogo é real', async () => {
+  it('com a flag ligada e as fotos provisórias sai com 1 e encerra as conexões', async () => {
     await flagOn();
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
+    await seedGiftCatalog(db, SEED_ENV);
     const result = runScript();
     expect(result.signal).toBeNull();
-    expect(result.output).toContain('pronto para publicar');
-    expect(result.status).toBe(0);
+    expect(result.output).toContain('gifts/robo-aspirador: foto provisória');
+    expect(result.output).not.toContain('pronto para publicar');
+    expect(result.status).toBe(1);
   });
 
   it('sai com 1 e lista só os ids quando há problema', async () => {
@@ -152,7 +164,7 @@ describe('scripts/check-gift-catalog.ts', () => {
     await db
       .collection('gifts')
       .doc('par-de-tacas')
-      .set({ ...REAL_GIFT, name: 'Taças (exemplo)' });
+      .set({ name: 'Taças (exemplo)', imageUrl: '/x.jpg', priceCents: 100, order: 1 });
     const result = runScript();
     expect(result.signal).toBeNull();
     expect(result.status).toBe(1);
