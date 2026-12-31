@@ -228,6 +228,23 @@ test.describe('estados da lista', () => {
     await expectSoundLayout(page, 'erro');
   });
 
+  for (const width of [320, 360]) {
+    test(`erro em ${String(width)} px: o ponto final não fica sozinho depois do link do WhatsApp`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await mockApi(page, { gifts: 'error' });
+      await page.goto(LIST);
+      await page.getByRole('button', { name: 'Tentar de novo' }).click();
+      const link = page.getByRole('alert').getByRole('link');
+      await expect(link).toHaveText('fale com os noivos no WhatsApp');
+
+      const tail = link.locator('xpath=ancestor::span[contains(@class, "whitespace-nowrap")]');
+      await expect(tail).toHaveText('fale com os noivos no WhatsApp.');
+      expect(await tail.evaluate((el) => el.getClientRects().length)).toBe(1);
+    });
+  }
+
   test('vazia', async ({ page }) => {
     await mockApi(page, { gifts: [] });
     await page.goto(LIST);

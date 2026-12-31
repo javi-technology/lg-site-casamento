@@ -2,7 +2,16 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiError, GiftApi, type PublicGift, type ReservationView } from '../../gifts/gift-api';
 import { SITE_CONFIG, type SiteConfig } from '../../site-config.model';
-import { PHOTO, TEST_CONFIG, deferred, gift, normalize, text, view } from '../../testing';
+import {
+  PHOTO,
+  TEST_CONFIG,
+  deferred,
+  gift,
+  normalize,
+  text,
+  view,
+  whatsappSentence,
+} from '../../testing';
 import { GiftListPage } from './gift-list';
 
 describe('GiftListPage', () => {
@@ -172,7 +181,10 @@ describe('GiftListPage', () => {
 
       expect(listGifts).toHaveBeenCalledTimes(2);
       const again = page.querySelector('[role="alert"]');
-      expect(text(again?.querySelector('a'))).toBe('Fale com os noivos no WhatsApp');
+      expect(whatsappSentence(again?.querySelector('a'))).toEqual({
+        sentence: 'Se continuar, fale com os noivos no WhatsApp.',
+        unbroken: 'fale com os noivos no WhatsApp.',
+      });
     });
 
     it('tentar de novo com sucesso mostra a lista', async () => {

@@ -55,7 +55,9 @@
           @if (failures() >= 2 && whatsappUrl) {
             <p class="mt-4">
               Se continuar,
-              <a class="text-link" [href]="whatsappUrl">Fale com os noivos no WhatsApp</a>.
+              <span class="whitespace-nowrap"
+                ><a class="text-link" [href]="whatsappUrl">fale com os noivos no WhatsApp</a>.</span
+              >
             </p>
           }
         </div>

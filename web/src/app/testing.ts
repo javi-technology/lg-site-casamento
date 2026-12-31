@@ -12,6 +12,17 @@ export function normalize(value: string | null | undefined): string {
   return (value ?? '').replace(/[\s\u00a0]+/g, ' ').trim();
 }
 
+/**
+ * Frase com o link do WhatsApp: devolve o texto do parágrafo e o trecho sem quebra que prende o
+ * ponto final ao link (para o ponto nunca ficar sozinho numa linha).
+ */
+export function whatsappSentence(link: Element | null | undefined) {
+  return {
+    sentence: text(link?.closest('p')),
+    unbroken: text(link?.closest('.whitespace-nowrap')),
+  };
+}
+
 /** Promessa controlada pelo teste. */
 export function deferred<T>() {
   let resolve!: (value: T) => void;

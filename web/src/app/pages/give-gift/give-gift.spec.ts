@@ -15,7 +15,15 @@ import {
   type MountOptions,
 } from '../../gifts/payment-brick';
 import { SITE_CONFIG } from '../../site-config.model';
-import { TEST_CONFIG, deferred, gift, normalize, text, view } from '../../testing';
+import {
+  TEST_CONFIG,
+  deferred,
+  gift,
+  normalize,
+  text,
+  view,
+  whatsappSentence,
+} from '../../testing';
 import { GiveGiftPage } from './give-gift';
 
 const START = Date.parse('2026-12-27T17:20:00.000Z');
@@ -380,7 +388,12 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(alertText()).toContain(
         'Não foi possível abrir o pagamento. Nada foi cobrado. Tente de novo.',
       );
-      expect(page.querySelector('[role="alert"] a[href^="https://wa.me/"]')).not.toBeNull();
+      expect(
+        whatsappSentence(page.querySelector('[role="alert"] a[href^="https://wa.me/"]')),
+      ).toEqual({
+        sentence: 'Se continuar, fale com os noivos no WhatsApp.',
+        unbroken: 'fale com os noivos no WhatsApp.',
+      });
       await click(button('Tentar de novo'));
       expect(brick.mounts).toHaveLength(2);
     });
@@ -529,7 +542,10 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(text(page)).toContain(
         'Não conseguimos confirmar se o pagamento foi feito. Não pague de novo. Estamos conferindo.',
       );
-      expect(link('Fale com os noivos no WhatsApp')).toBeDefined();
+      expect(whatsappSentence(link('Fale com os noivos no WhatsApp'))).toEqual({
+        sentence: 'Dúvidas? Fale com os noivos no WhatsApp.',
+        unbroken: 'Fale com os noivos no WhatsApp.',
+      });
       expect(page.querySelector('#pagamento-brick')).toBeNull();
       api.status.mockResolvedValue(view({ state: 'approved' }));
       clock.advance(5_000);
@@ -767,6 +783,9 @@ describe('GiveGiftPage (Presentear)', () => {
 
       expect(text(page)).toContain('Seu pagamento foi devolvido pelo Mercado Pago.');
       expect(text(page)).not.toContain('Nada foi cobrado');
+      expect(whatsappSentence(link('fale com os noivos no WhatsApp')).unbroken).toBe(
+        'fale com os noivos no WhatsApp.',
+      );
       expect(link('fale com os noivos no WhatsApp')?.getAttribute('href')).toBe(
         'https://wa.me/5511900000000',
       );
@@ -830,7 +849,12 @@ describe('GiveGiftPage (Presentear)', () => {
       await render();
 
       expect(alertText()).toContain('Não foi possível carregar o presente. Tente de novo.');
-      expect(page.querySelector('[role="alert"] a[href^="https://wa.me/"]')).not.toBeNull();
+      expect(
+        whatsappSentence(page.querySelector('[role="alert"] a[href^="https://wa.me/"]')),
+      ).toEqual({
+        sentence: 'Se continuar, fale com os noivos no WhatsApp.',
+        unbroken: 'fale com os noivos no WhatsApp.',
+      });
       await click(button('Tentar de novo'));
       expect(byText('h2', 'Seus dados')).toBeDefined();
     });
