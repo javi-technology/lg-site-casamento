@@ -43,7 +43,7 @@ async function writeDoc(path, fields) {
 }
 await writeDoc('gifts/smoke', {
   name: { stringValue: 'Presente do smoke (exemplo)' },
-  imageUrl: { stringValue: '/presentes/provisoria.svg' },
+  imageUrl: { stringValue: '/presentes/pedido-de-ifood.svg' },
   priceCents: { integerValue: '12000' },
   order: { integerValue: '1' },
   example: { booleanValue: true },
