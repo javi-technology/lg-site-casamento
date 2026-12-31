@@ -294,7 +294,7 @@ export class GiveGiftPage implements OnInit {
     this.step.set('details');
   }
 
-  /** Depois de um pagamento devolvido: começa um pedido novo para o mesmo presente. */
+  /** Depois de um presente confirmado ou devolvido: começa um pedido novo para o mesmo presente. */
   protected startOver(): void {
     this.forgetKey();
     this.view.set(null);

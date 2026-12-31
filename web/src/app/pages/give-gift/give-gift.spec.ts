@@ -740,6 +740,18 @@ describe('GiveGiftPage (Presentear)', () => {
       expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
     });
 
+    it('com o presente já confirmado: "Presentear de novo" começa um pedido novo do mesmo presente', async () => {
+      api.status.mockResolvedValue(view({ state: 'approved' }));
+      await render();
+      api.status.mockClear();
+
+      await click(button('Presentear de novo'));
+
+      expect(byText('h2', 'Seus dados')).toBeDefined();
+      expect(storedKeys()['pedido-de-ifood']).toBeUndefined();
+      expect(api.status).not.toHaveBeenCalled();
+    });
+
     it('com a análise recusada enquanto estava fora: avisa e deixa tentar de novo com a mesma chave', async () => {
       api.status.mockResolvedValue(view({ state: 'active', lastResult: 'rejected' }));
       await render();
