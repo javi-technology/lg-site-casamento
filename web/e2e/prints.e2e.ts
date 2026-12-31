@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   mockApi,
   mockMercadoPagoSdk,
@@ -21,6 +21,15 @@ test.skip(!dir, 'defina PRINTS_DIR para gerar os prints');
 async function shot(page: Page, name: string, width: number) {
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `${dir ?? '.'}/${name}-${String(width)}.png`, fullPage: true });
+}
+
+/** Rola até a foto lazy do card e espera ela carregar antes do print. */
+async function photoLoaded(card: Locator) {
+  const img = card.locator('img');
+  await img.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
 }
 
 async function fill(page: Page) {
@@ -53,9 +62,19 @@ for (const width of [320, 360, 390, 1440]) {
       await mockApi(page);
       await page.goto(LIST);
       await expect(page.locator('[data-testid="presente"]')).toHaveCount(20);
-      await page.evaluate(() =>
-        Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))),
-      );
+      // As fotos têm loading="lazy": rola até cada uma e espera todas carregarem antes do print.
+      const images = page.locator('[data-testid="presente"] img');
+      for (let i = 0; i < 20; i++) await images.nth(i).scrollIntoViewIfNeeded();
+      await expect
+        .poll(() =>
+          images.evaluateAll(
+            (els) => (els as HTMLImageElement[]).filter((img) => img.naturalWidth > 0).length,
+          ),
+        )
+        .toBe(20);
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+      });
       await shot(page, 'lista', width);
       await page.setViewportSize({ width, height: 900 });
       await page.screenshot({ path: `${dir ?? '.'}/lista-topo-${String(width)}.png` });
@@ -167,6 +186,7 @@ for (const width of [320, 360, 390, 1440]) {
         await page.reload();
         const card = page.locator('[data-testid="presente"]', { hasText: 'Robô aspirador' });
         await expect(card.getByText(line)).toBeVisible();
+        await photoLoaded(card);
         await card.screenshot({ path: `${dir ?? '.'}/${name}-${String(width)}.png` });
       });
     }
