@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   GIFTS,
   mockApi,
@@ -14,7 +14,7 @@ import {
 // 200%, e 320 px cobre o reflow a 400% de uma tela de 1280 px.
 const WIDTHS = [320, 359, 360, 390, 720, 768, 1024, 1440];
 const LIST = '/lista-de-presentes';
-const GIVE = '/lista-de-presentes/par-de-tacas/presentear';
+const GIVE = '/lista-de-presentes/pedido-de-ifood/presentear';
 
 async function expectSoundLayout(page: Page, state: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
@@ -73,7 +73,7 @@ for (const width of WIDTHS) {
     await expect(page.locator('[data-testid="presente"]')).toHaveCount(GIFTS.length);
     await expectSoundLayout(page, 'lista');
 
-    await page.getByRole('link', { name: /^Presentear: Par de taças/ }).click();
+    await page.getByRole('link', { name: /^Presentear: Um pedido de iFood/ }).click();
     await expect(page.getByRole('heading', { name: 'Seus dados' })).toBeVisible();
     await expectSoundLayout(page, 'seus dados');
 
@@ -87,6 +87,45 @@ for (const width of WIDTHS) {
     await expect(page.getByRole('heading', { name: 'Pague com Pix' })).toBeVisible();
     await expectSoundLayout(page, 'pix');
   });
+}
+
+/**
+ * A frase do WhatsApp cabe no alerta: nada passa da borda e nenhum ponto final fica sozinho no
+ * começo de uma linha (o ponto é comparado com o caractere visível anterior).
+ */
+async function expectWhatsappSentenceFits(alert: Locator) {
+  const box = await alert.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(box.scroll).toBeLessThanOrEqual(box.client);
+  const orphans = await alert.evaluate((el) => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let prev: { node: Text; i: number } | null = null;
+    const top = (node: Text, i: number) => {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      return Math.round(range.getBoundingClientRect().top);
+    };
+    for (
+      let node = walker.nextNode() as Text | null;
+      node;
+      node = walker.nextNode() as Text | null
+    ) {
+      for (let i = 0; i < node.data.length; i++) {
+        if (/\s/.test(node.data.charAt(i))) continue;
+        if (
+          node.data.charAt(i) === '.' &&
+          prev &&
+          Math.abs(top(node, i) - top(prev.node, prev.i)) > 12
+        ) {
+          found.push(node.data);
+        }
+        prev = { node, i };
+      }
+    }
+    return found;
+  });
+  expect(orphans).toEqual([]);
 }
 
 test.describe('grade da lista', () => {
@@ -125,7 +164,7 @@ test.describe('grade da lista', () => {
     const rows = await page.locator('[data-testid="presente"]').evaluateAll((els) =>
       els.map((el) => {
         const card = el.getBoundingClientRect();
-        const action = el.querySelector('a.btn, [data-testid="ja-presenteado"]');
+        const action = el.querySelector('a.btn');
         return {
           y: card.y,
           height: card.height,
@@ -140,15 +179,60 @@ test.describe('grade da lista', () => {
     for (const bottom of actions) expect(bottom).toBeCloseTo(actions[0] ?? 0, 0);
   });
 
-  test('esgotados ficam no fim e "Confirmar presença" vem depois dos cards', async ({ page }) => {
+  test('sem cota (#24): os 20 presentes na ordem da issue, todos com "Presentear"', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await mockApi(page);
     await page.goto(LIST);
 
     const names = await page.locator('[data-testid="presente"] h2').allTextContents();
-    expect(names.at(-1)?.trim()).toBe('Panela de ferro (exemplo)');
-    await expect(page.locator('[data-testid="presente"]').last()).toContainText('Já presenteado');
+    expect(names.map((n) => n.trim())).toEqual(GIFTS.map((g) => g.name));
+    const cards = page.locator('[data-testid="presente"]');
+    await expect(cards.getByRole('link', { name: /^Presentear: / })).toHaveCount(GIFTS.length);
+    await expect(page.getByText(/Já presenteado|Resta|Em pagamento por outra pessoa/)).toHaveCount(
+      0,
+    );
     await expect(page.getByRole('link', { name: 'Confirmar presença' })).toHaveCount(1);
+  });
+
+  test('as 20 ilustrações carregam, decorativas (alt vazio), 400×300 e lazy loading', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(page);
+    await page.goto(LIST);
+
+    const images = page.locator('[data-testid="presente"] img');
+    await expect(images).toHaveCount(GIFTS.length);
+    for (let i = 0; i < GIFTS.length; i++) await images.nth(i).scrollIntoViewIfNeeded();
+    const info = await images.evaluateAll((els) =>
+      (els as HTMLImageElement[]).map((img) => ({
+        src: img.getAttribute('src'),
+        alt: img.alt,
+        width: img.getAttribute('width'),
+        height: img.getAttribute('height'),
+        loading: img.getAttribute('loading'),
+      })),
+    );
+    expect(info).toEqual(
+      GIFTS.map((g) => ({
+        src: g.imageUrl,
+        alt: '',
+        width: '400',
+        height: '300',
+        loading: 'lazy',
+      })),
+    );
+    await expect
+      .poll(() =>
+        images.evaluateAll(
+          (els) =>
+            (els as HTMLImageElement[]).filter((img) => img.complete && img.naturalWidth > 0)
+              .length,
+        ),
+      )
+      .toBe(GIFTS.length);
   });
 
   test('em telas largas, "Confirmar presença" também aparece no cabeçalho', async ({ page }) => {
@@ -182,6 +266,21 @@ test.describe('estados da lista', () => {
     await expect(page.getByRole('alert')).toContainText('Não foi possível carregar a lista.');
     await expectSoundLayout(page, 'erro');
   });
+
+  for (const width of [320, 360]) {
+    test(`erro em ${String(width)} px: o link do WhatsApp leva o ponto final e nada estoura o alerta`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await mockApi(page, { gifts: 'error' });
+      await page.goto(LIST);
+      await page.getByRole('button', { name: 'Tentar de novo' }).click();
+      const alert = page.getByRole('alert');
+      await expect(alert.getByRole('link')).toHaveText('fale com os noivos no WhatsApp.');
+
+      await expectWhatsappSentenceFits(alert);
+    });
+  }
 
   test('vazia', async ({ page }) => {
     await mockApi(page, { gifts: [] });
@@ -220,24 +319,51 @@ test.describe('Presentear', () => {
     await expectSoundLayout(page, 'brick com erro');
   });
 
-  test('na lista, quem tem a própria reserva vê o seu estado e "Ver meu pagamento"', async ({
+  test('o alerta do Brick em 320 px: o link do WhatsApp leva o ponto final e nada estoura', async ({
     page,
   }) => {
-    await mockApi(page, { status: { body: view({ state: 'in_process', expiresAt: null }) } });
-    await page.goto(LIST);
-    await storeReservationKey(page, 'cafeteira');
-    await page.reload();
+    await page.setViewportSize({ width: 320, height: 900 });
+    await mockApi(page);
+    await mockMercadoPagoSdk(page, { fail: true });
+    await page.goto(GIVE);
+    await fillDetails(page);
+    const alert = page.getByRole('alert').filter({ hasText: 'Não foi possível abrir o pagamento' });
+    await expect(alert.getByRole('link')).toHaveText('fale com os noivos no WhatsApp.');
 
-    const card = page.locator('[data-testid="presente"]', { hasText: 'Cafeteira' });
-    await expect(card.getByText('Seu pagamento está em análise.')).toBeVisible();
-    await expect(card.getByText('Em pagamento por outra pessoa')).toHaveCount(0);
-    await expect(
-      card.getByRole('link', { name: 'Ver meu pagamento: Cafeteira (exemplo)' }),
-    ).toBeVisible();
-    await expectSoundLayout(page, 'lista com reserva própria');
+    await expectWhatsappSentenceFits(alert);
   });
 
-  test('ao reabrir com reserva ativa, oferece continuar ou cancelar', async ({ page }) => {
+  test('na lista, quem tem o próprio pagamento vê o seu estado e "Ver meu pagamento"', async ({
+    page,
+  }) => {
+    await mockApi(page, { status: { body: view({ state: 'in_process' }) } });
+    await page.goto(LIST);
+    await storeReservationKey(page, 'robo-aspirador');
+    await page.reload();
+
+    const card = page.locator('[data-testid="presente"]', { hasText: 'Robô aspirador' });
+    await expect(card.getByText('Seu pagamento está em análise.')).toBeVisible();
+    await expect(
+      card.getByRole('link', { name: 'Ver meu pagamento: Robô aspirador' }),
+    ).toBeVisible();
+    await expectSoundLayout(page, 'lista com pagamento próprio');
+  });
+
+  test('pagamento devolvido pelo Mercado Pago passa no layout e deixa presentear de novo', async ({
+    page,
+  }) => {
+    await mockApi(page, { status: { body: view({ state: 'refunded' }) } });
+    await page.goto(LIST);
+    await storeReservationKey(page);
+    await page.goto(GIVE);
+
+    await expect(page.getByText('Seu pagamento foi devolvido pelo Mercado Pago.')).toBeVisible();
+    await expectSoundLayout(page, 'devolvido');
+    await page.getByRole('button', { name: 'Presentear de novo' }).click();
+    await expect(page.getByRole('heading', { name: 'Seus dados' })).toBeVisible();
+  });
+
+  test('ao reabrir com pagamento em andamento, oferece continuar ou cancelar', async ({ page }) => {
     await mockApi(page, { status: { body: pixView() } });
     await page.goto(LIST);
     await storeReservationKey(page);
@@ -265,7 +391,7 @@ test.describe('Presentear', () => {
     ).toBeFocused();
     await expectSoundLayout(page, 'recusado');
 
-    result = view({ state: 'in_process', expiresAt: null });
+    result = view({ state: 'in_process' });
     await page.getByRole('button', { name: 'Tentar de novo' }).click();
     await page.getByLabel('Cartão de crédito').check();
     await page.getByRole('button', { name: /^Pagar R\$/ }).click();

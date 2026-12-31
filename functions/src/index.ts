@@ -9,7 +9,6 @@ import { requiredSecret } from './config/secrets';
 import { createHttpApp } from './http/app';
 import { API_RATE_LIMITS, createRateLimiter } from './http/rate-limit';
 import { createMercadoPagoClient, type MercadoPagoClient } from './mercadopago/client';
-import { expireReservations } from './reservations/store';
 import { FirestoreRateLimiter, FirestoreRsvpRepository } from './rsvp/firestore-store';
 import { randomToken } from './rsvp/hash';
 import type { SafeLog } from './rsvp/http';
@@ -111,13 +110,4 @@ export const api = onRequest(
     }),
     logger,
   }),
-);
-
-/** Libera a cada minuto as unidades de reservas vencidas. */
-export const expireGiftReservations = onSchedule(
-  { schedule: 'every 1 minutes', timeZone: 'America/Sao_Paulo' },
-  async () => {
-    const released = await expireReservations(db(), new Date());
-    if (released > 0) logger.info('reservas vencidas liberadas', { released });
-  },
 );

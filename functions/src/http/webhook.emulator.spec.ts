@@ -3,7 +3,7 @@ import { emulatorFirestore, seedGift } from '../testing/firestore';
 import { FakeMercadoPago, recordingLogger } from '../testing/fake-mercadopago';
 import { fakeRequest, fakeResponse } from '../testing/http';
 import { startPayment } from '../reservations/payments';
-import { reserveGift } from '../reservations/store';
+import { reservationIdFor, reserveGift } from '../reservations/store';
 import { createWebhookHandler, type WebhookDeps } from './webhook';
 
 const { db, clear, close } = emulatorFirestore('demo-webhook-spec');
@@ -37,15 +37,17 @@ async function notify(init: ReturnType<typeof signed>) {
   return out;
 }
 
-async function gift() {
-  return (await db.collection('gifts').doc('tacas').get()).data();
+/** Status do pedido de pagamento (o catálogo não muda: sem cota, #24). */
+async function status() {
+  const snap = await db.collection('reservations').doc(reservationIdFor(KEY)).get();
+  return snap.get('status') as string | undefined;
 }
 
 async function pendingPix(): Promise<string> {
   await reserveGift(
     db,
     {
-      giftId: 'tacas',
+      giftId: 'ifood',
       clientKey: KEY,
       donor: { name: 'Ana', message: '', email: 'ana@example.com' },
     },
@@ -64,19 +66,19 @@ beforeEach(async () => {
   mp = new FakeMercadoPago();
   log = recordingLogger();
   deps = { db, mercadoPago: () => mp, logger: log.logger, secret: () => SECRET, now: () => NOW };
-  await seedGift(db, 'tacas', { quantityTotal: 1 });
+  await seedGift(db, 'ifood');
 });
 afterAll(close);
 
 describe('webhook do Mercado Pago', () => {
-  it('com assinatura válida, consulta o pagamento na API e baixa a cota', async () => {
+  it('com assinatura válida, consulta o pagamento na API e confirma o presente', async () => {
     const id = await pendingPix();
     mp.setStatus(id, 'approved');
 
     const out = await notify(signed(id));
 
     expect(out.statusCode).toBe(200);
-    expect(await gift()).toMatchObject({ quantityRemaining: 0, quantityReserved: 0 });
+    expect(await status()).toBe('confirmed');
   });
 
   it('confia só na consulta à API, não no corpo da notificação', async () => {
@@ -86,20 +88,20 @@ describe('webhook do Mercado Pago', () => {
 
     await notify(forged);
 
-    expect(await gift()).toMatchObject({ quantityRemaining: 1, quantityReserved: 1 });
+    expect(await status()).toBe('active');
   });
 
   it('com assinatura inválida responde 401 e nada muda', async () => {
     const id = await pendingPix();
     mp.setStatus(id, 'approved');
-    const before = JSON.stringify(await gift());
+    const before = await status();
     const getPayment = vi.spyOn(mp, 'getPayment');
 
     const out = await notify(signed(id, 'segredo-errado'));
 
     expect(out.statusCode).toBe(401);
     expect(getPayment).not.toHaveBeenCalled();
-    expect(JSON.stringify(await gift())).toBe(before);
+    expect(await status()).toBe(before);
   });
 
   it('sem cabeçalho de assinatura responde 401', async () => {
@@ -117,7 +119,7 @@ describe('webhook do Mercado Pago', () => {
     init.query['data.id'] = id;
 
     expect((await notify(init)).statusCode).toBe(401);
-    expect(await gift()).toMatchObject({ quantityRemaining: 1 });
+    expect(await status()).toBe('active');
   });
 
   it('ignora com 200 notificações que não são de pagamento', async () => {
@@ -153,6 +155,44 @@ describe('webhook do Mercado Pago', () => {
     const out = await notify({ ...init, query: {} as never });
 
     expect(out.statusCode).toBe(200);
-    expect(await gift()).toMatchObject({ quantityRemaining: 0 });
+    expect(await status()).toBe('confirmed');
+  });
+
+  it('notificações repetidas do mesmo aprovado confirmam uma vez só', async () => {
+    const id = await pendingPix();
+    mp.setStatus(id, 'approved');
+
+    const outs = [await notify(signed(id)), await notify(signed(id)), await notify(signed(id))];
+
+    expect(outs.map((o) => o.statusCode)).toEqual([200, 200, 200]);
+    expect(await status()).toBe('confirmed');
+    const outcomes = log.lines
+      .filter((line) => line[0] === 'pagamento aplicado')
+      .map((line) => (line[1] as { outcome: string }).outcome);
+    expect(outcomes).toEqual(['updated', 'confirmed', 'unchanged', 'unchanged']);
+  });
+
+  it('reembolso feito no Mercado Pago marca o presente confirmado como devolvido', async () => {
+    const id = await pendingPix();
+    mp.setStatus(id, 'approved');
+    await notify(signed(id));
+    mp.setStatus(id, 'refunded');
+
+    const out = await notify(signed(id));
+
+    expect(out.statusCode).toBe(200);
+    expect(await status()).toBe('refunded');
+  });
+
+  it('contestação concluída (charged_back) marca como devolvido; repetir não muda nada', async () => {
+    const id = await pendingPix();
+    mp.setStatus(id, 'approved');
+    await notify(signed(id));
+    mp.setStatus(id, 'charged_back');
+
+    await notify(signed(id));
+    await notify(signed(id));
+
+    expect(await status()).toBe('refunded');
   });
 });

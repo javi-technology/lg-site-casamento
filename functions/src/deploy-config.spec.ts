@@ -288,7 +288,8 @@ describe('consolidação das rotas HTTP na função api (#18)', () => {
 
   it('o workflow de deploy lista só as funções que existem', () => {
     const text = read('.github/workflows/deploy.yml');
-    expect(text).toContain('api, purgeRsvp e expireGiftReservations');
+    expect(text).toContain('Functions api e purgeRsvp');
+    expect(text).not.toContain('expireGiftReservations');
     expect(text).not.toContain('mercadoPagoWebhook');
     expect(text).not.toMatch(/Functions rsvp|, health,/);
   });
@@ -318,5 +319,12 @@ describe('consolidação das rotas HTTP na função api (#18)', () => {
     expect(readme).not.toContain('função `rsvp`');
     expect(readme).toContain('us-central1/api/health');
     expect(readme).not.toMatch(/us-central1\/health\b/);
+  });
+});
+
+describe('lista de presentes sem cota (#24)', () => {
+  it('não mantém os índices da expiração de reservas (holdUntil)', () => {
+    const indexes = JSON.parse(read('firestore.indexes.json')) as { indexes: unknown[] };
+    expect(JSON.stringify(indexes)).not.toContain('holdUntil');
   });
 });

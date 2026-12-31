@@ -44,34 +44,20 @@ type Step =
   | 'in_process'
   | 'unknown'
   | 'approved'
-  | 'expired'
-  | 'reserved_by_other'
-  | 'sold_out'
-  | 'refund'
-  | 'released_rejected';
+  | 'refunded';
 
 type BrickState = 'loading' | 'ready' | 'error';
 
-/** Passos em que a reserva está contando e o contador aparece. */
-const TIMED_STEPS: readonly Step[] = [
-  'resume',
-  'details',
-  'payment',
-  'rejected',
-  'pix',
-  'pix_expired',
-];
 /** Passos que conferem sozinhos o pagamento no servidor. */
 const POLLING_STEPS: readonly Step[] = ['pix', 'unknown'];
 const POLL_MS = 5_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-const TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
-
 /**
- * Página "Presentear": passo 1 (seus dados, que criam a reserva de 15 minutos) e passo 2
- * (Payment Brick do Mercado Pago, com cartão de crédito à vista e Pix). O estado vem sempre do
- * servidor; o navegador guarda só a chave da reserva.
+ * Página "Presentear": passo 1 (seus dados, que abrem o pedido de pagamento) e passo 2 (Payment
+ * Brick do Mercado Pago, com cartão de crédito à vista e Pix). Sem cota nem prazo de reserva
+ * (#24): o pedido fica aberto até pagar ou cancelar; só o Pix vence. O estado vem sempre do
+ * servidor; o navegador guarda só a chave do pedido.
  */
 @Component({
   selector: 'app-give-gift',
@@ -112,9 +98,7 @@ export class GiveGiftPage implements OnInit {
   protected readonly brickState = signal<BrickState>('loading');
   protected readonly submitting = signal(false);
   protected readonly announcement = signal('');
-  protected readonly timerAnnouncement = signal('');
   protected readonly copyStatus = signal('');
-  protected readonly now = signal(this.clock.now());
 
   protected readonly price = computed(() => {
     const priceCents = this.view()?.gift.priceCents ?? this.gift()?.priceCents;
@@ -126,29 +110,7 @@ export class GiveGiftPage implements OnInit {
     () => this.view()?.donor.name || this.name() || this.email(),
   );
 
-  private readonly expiresAt = computed(() => {
-    const iso = this.view()?.expiresAt;
-    return iso && TIMED_STEPS.includes(this.step()) && this.view()?.state !== 'expired'
-      ? Date.parse(iso)
-      : null;
-  });
-  protected readonly counter = computed(() => {
-    const end = this.expiresAt();
-    if (end === null) return null;
-    const minutes = Math.max(0, Math.ceil((end - this.now()) / 60_000));
-    return `Reservado para você até ${TIME.format(new Date(end))} (faltam ${String(minutes)} min)`;
-  });
-
-  /** "Você está presenteando 1 unidade" só enquanto a pessoa preenche ou paga. */
-  protected readonly presenting = computed(() => TIMED_STEPS.includes(this.step()));
-  /** Aviso da reserva, montado das durações que o servidor usa. */
-  protected readonly reservationNotice = computed(() => {
-    const durations = this.config()?.durations;
-    return durations
-      ? `Reservamos este presente por ${String(durations.reservationMinutes)} minutos (${String(durations.pixMinutes)} com Pix).`
-      : null;
-  });
-  /** Validade do Pix, ao lado do contador, enquanto o QR está na tela. */
+  /** Validade do Pix, no resumo, enquanto o QR está na tela. */
   protected readonly pixDeadline = computed(() => {
     const minutes = this.config()?.durations.pixMinutes;
     const iso = this.view()?.pix?.expiresAt;
@@ -161,13 +123,8 @@ export class GiveGiftPage implements OnInit {
   private mountSeq = 0;
   private stopPolling: (() => void) | null = null;
   private checking = false;
-  private expiring = false;
-  private warned = { five: false, one: false };
 
   constructor() {
-    const stopTick = this.clock.every(1_000, () => {
-      this.tick();
-    });
     const onVisible = () => {
       if (this.document.visibilityState === 'visible' && POLLING_STEPS.includes(this.step())) {
         void this.check();
@@ -175,7 +132,6 @@ export class GiveGiftPage implements OnInit {
     };
     this.document.addEventListener('visibilitychange', onVisible);
     inject(DestroyRef).onDestroy(() => {
-      stopTick();
       this.stopPolling?.();
       this.unmountBrick();
       this.document.removeEventListener('visibilitychange', onVisible);
@@ -217,36 +173,35 @@ export class GiveGiftPage implements OnInit {
       }
       this.forgetKey();
     }
-    this.step.set(gift.status === 'sold_out' ? 'sold_out' : 'details');
+    this.step.set('details');
   }
 
-  /** Reabre uma reserva guardada. Devolve false se ela já acabou. */
+  /** Reabre um pedido guardado. Devolve false se ele foi cancelado. */
   private resume(key: string, view: ReservationView): boolean {
+    this.key = key;
+    this.prefill(view);
     switch (view.state) {
       case 'active':
+        if (view.lastResult) {
+          // A tentativa terminou (cartão recusado ou Pix vencido) enquanto a pessoa estava fora.
+          this.applyView(view);
+          return true;
+        }
+        this.view.set(view);
+        this.step.set('resume');
+        return true;
       case 'pix_pending':
       case 'processing':
-        this.key = key;
         this.view.set(view);
-        this.prefill(view);
         this.step.set('resume');
         return true;
       case 'in_process':
-      case 'refund':
+      case 'refunded':
       case 'approved':
-        this.key = key;
-        this.prefill(view);
         this.applyView(view);
         return true;
-      case 'expired':
-        if (view.lastResult !== 'rejected') return false;
-        // A análise do cartão terminou recusada enquanto a pessoa estava fora.
-        this.prefill(view);
-        this.forgetKey();
-        this.view.set(view);
-        this.step.set('released_rejected');
-        return true;
       case 'cancelled':
+        this.key = null;
         return false;
     }
   }
@@ -266,7 +221,7 @@ export class GiveGiftPage implements OnInit {
     if (!this.key) return;
     try {
       const view = await this.api.cancel(this.key);
-      if (view.state !== 'cancelled' && view.state !== 'expired') {
+      if (view.state !== 'cancelled') {
         this.applyView(view);
         return;
       }
@@ -284,7 +239,7 @@ export class GiveGiftPage implements OnInit {
     this[field].set(value);
   }
 
-  /** "Continuar para o pagamento": valida, cria (ou atualiza) a reserva e monta o Brick. */
+  /** "Continuar para o pagamento": valida, abre (ou atualiza) o pedido e monta o Brick. */
   protected async continue(retried = false): Promise<void> {
     const errors: { name?: string; email?: string } = {};
     if (this.askName() && !this.name().trim()) errors.name = 'Informe seu nome.';
@@ -315,22 +270,19 @@ export class GiveGiftPage implements OnInit {
       if (view.state === 'active' || retried) {
         this.applyView(view);
       } else {
-        // A chave guardada era de uma reserva que já acabou: começa outra.
+        // A chave guardada era de um pedido que já acabou: começa outro.
         this.forgetKey();
         this.reserving.set(false);
         await this.continue(true);
       }
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'network';
-      if (code === 'reserved_by_other' || code === 'sold_out') {
-        this.forgetKey();
-        this.step.set(code);
-      } else if (code === 'key_conflict' && !retried) {
+      if (code === 'key_conflict' && !retried) {
         this.forgetKey();
         this.reserving.set(false);
         await this.continue(true);
       } else {
-        this.formError.set('Não foi possível reservar agora. Nada foi cobrado. Tente de novo.');
+        this.formError.set('Não foi possível continuar agora. Nada foi cobrado. Tente de novo.');
       }
     } finally {
       this.reserving.set(false);
@@ -342,7 +294,8 @@ export class GiveGiftPage implements OnInit {
     this.step.set('details');
   }
 
-  protected retryAfterExpired(): void {
+  /** Depois de um presente confirmado ou devolvido: começa um pedido novo para o mesmo presente. */
+  protected startOver(): void {
     this.forgetKey();
     this.view.set(null);
     this.step.set('details');
@@ -367,7 +320,6 @@ export class GiveGiftPage implements OnInit {
 
   /** Leva a tela ao estado que o servidor devolveu. */
   private applyView(view: ReservationView): void {
-    this.now.set(this.clock.now());
     this.view.set(view);
     let next: Step;
     switch (view.state) {
@@ -384,12 +336,8 @@ export class GiveGiftPage implements OnInit {
       case 'in_process':
         next = 'in_process';
         break;
-      case 'refund':
-        next = 'refund';
-        this.forgetKey();
-        break;
-      case 'expired':
-        next = 'expired';
+      case 'refunded':
+        next = 'refunded';
         this.forgetKey();
         break;
       case 'cancelled':
@@ -507,7 +455,7 @@ export class GiveGiftPage implements OnInit {
     this.stopPolling = null;
   }
 
-  /** Consulta o estado da reserva no servidor e atualiza a tela. */
+  /** Consulta o estado do pedido no servidor e atualiza a tela. */
   private async check(): Promise<void> {
     if (this.checking || !this.key) return;
     this.checking = true;
@@ -521,40 +469,6 @@ export class GiveGiftPage implements OnInit {
       // Sem resposta: tenta de novo no próximo intervalo.
     } finally {
       this.checking = false;
-    }
-  }
-
-  private tick(): void {
-    this.now.set(this.clock.now());
-    const end = this.expiresAt();
-    if (end === null) return;
-    const left = end - this.now();
-    const minutes = Math.ceil(left / 60_000);
-    if (left > 0 && minutes <= 5 && !this.warned.five) {
-      this.warned.five = true;
-      this.timerAnnouncement.set('Faltam 5 minutos para a reserva acabar.');
-    }
-    if (left > 0 && minutes <= 1 && !this.warned.one) {
-      this.warned.one = true;
-      this.timerAnnouncement.set('Falta 1 minuto para a reserva acabar.');
-    }
-    if (left <= 0 && !this.expiring) void this.onTimeUp();
-  }
-
-  /** O contador zerou: o Brick sai e o servidor diz o que aconteceu. */
-  private async onTimeUp(): Promise<void> {
-    this.expiring = true;
-    this.unmountBrick();
-    try {
-      const view = this.key ? await this.api.status(this.key) : null;
-      if (view) this.applyView(view);
-      else this.step.set('expired');
-    } catch {
-      this.step.set('expired');
-    } finally {
-      this.expiring = false;
-      this.warned = { five: false, one: false };
-      this.timerAnnouncement.set('');
     }
   }
 

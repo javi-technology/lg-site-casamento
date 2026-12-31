@@ -1,92 +1,46 @@
 import { deflateSync } from 'node:zlib';
 import type { Page, Route } from '@playwright/test';
+import { GIFT_CATALOG } from '../../../functions/src/catalog/gifts.ts';
+import { GIFT_PHOTOS } from '../../../functions/src/catalog/photos.ts';
 
 // Simulações para o teste de layout da lista de presentes: a API (`/api/**`) e o SDK do Mercado
 // Pago são trocados por versões falsas. Nada sai para a rede e nenhuma credencial é usada.
 
+/** Presente da lista, sem cota (#24). */
 export interface Gift {
   id: string;
   name: string;
   imageUrl: string;
   priceCents: number;
-  quantityTotal: number;
-  quantityAvailable: number;
-  status: 'available' | 'reserved' | 'sold_out';
 }
 
-export const GIFTS: Gift[] = [
-  {
-    id: 'par-de-tacas',
-    name: 'Par de taças (exemplo)',
-    imageUrl: '/presentes-exemplo/tacas.svg',
-    priceCents: 12000,
-    quantityTotal: 1,
-    quantityAvailable: 1,
-    status: 'available',
-  },
-  {
-    id: 'jogo-de-xicaras',
-    name: 'Jogo de xícaras (exemplo)',
-    imageUrl: '/presentes-exemplo/xicaras.svg',
-    priceCents: 18000,
-    quantityTotal: 5,
-    quantityAvailable: 3,
-    status: 'available',
-  },
-  {
-    id: 'panela-de-ferro',
-    name: 'Panela de ferro (exemplo)',
-    imageUrl: '/presentes-exemplo/panela.svg',
-    priceCents: 35000,
-    quantityTotal: 2,
-    quantityAvailable: 0,
-    status: 'sold_out',
-  },
-  {
-    id: 'jogo-de-cama',
-    name: 'Jogo de cama com nome bem comprido para testar a quebra de linha (exemplo)',
-    imageUrl: '/presentes-exemplo/xicaras.svg',
-    priceCents: 123456,
-    quantityTotal: 4,
-    quantityAvailable: 1,
-    status: 'available',
-  },
-  {
-    id: 'cafeteira',
-    name: 'Cafeteira (exemplo)',
-    imageUrl: '/presentes-exemplo/panela.svg',
-    priceCents: 25000,
-    quantityTotal: 2,
-    quantityAvailable: 0,
-    status: 'reserved',
-  },
-];
+/**
+ * Os 20 presentes da issue #24, como a API devolve: lidos do catálogo e do mapa de fotos das
+ * Functions, para os mocks nunca divergirem do que o seed e a trava usam.
+ */
+export const GIFTS: Gift[] = GIFT_CATALOG.map(({ id, name, priceCents }) => ({
+  id,
+  name,
+  imageUrl: GIFT_PHOTOS[id],
+  priceCents,
+}));
 
 type ViewState =
-  | 'active'
-  | 'processing'
-  | 'pix_pending'
-  | 'in_process'
-  | 'approved'
-  | 'expired'
-  | 'cancelled'
-  | 'refund';
+  'active' | 'processing' | 'pix_pending' | 'in_process' | 'approved' | 'cancelled' | 'refunded';
 
 export interface View {
   state: ViewState;
   gift: { id: string; name: string; imageUrl: string; priceCents: number };
-  expiresAt: string | null;
   donor: { name: string; message: string; email: string };
   pix: { qrCode: string; qrCodeBase64: string; expiresAt: string } | null;
   lastResult: 'rejected' | 'pix_expired' | null;
 }
 
-export function view(over: Partial<View> = {}, minutesLeft = 15): View {
+export function view(over: Partial<View> = {}): View {
   const gift = GIFTS[0] as Gift;
   return {
     state: 'active',
     gift: { id: gift.id, name: gift.name, imageUrl: gift.imageUrl, priceCents: gift.priceCents },
-    expiresAt: new Date(Date.now() + minutesLeft * 60_000).toISOString(),
     donor: { name: 'Ana', message: 'Felicidades!', email: 'ana@example.com' },
     pix: null,
     lastResult: null,
@@ -98,7 +52,6 @@ export function pixView(): View {
   const expiresAt = new Date(Date.now() + 31 * 60_000).toISOString();
   return view({
     state: 'pix_pending',
-    expiresAt,
     pix: {
       qrCode:
         '00020126580014br.gov.bcb.pix0136123e4567-e89b-12d3-a456-4266141740005204000053039865406120.005802BR5913EXEMPLO6009SAO PAULO62070503***6304ABCD',
@@ -125,7 +78,7 @@ export interface Scenario {
 /** Guarda neste navegador a chave de uma reserva, no formato do site (só a chave e a data). */
 export async function storeReservationKey(
   page: Page,
-  giftId = 'par-de-tacas',
+  giftId = 'pedido-de-ifood',
   key = '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a',
 ): Promise<void> {
   await page.evaluate(
@@ -167,7 +120,7 @@ export async function mockApi(page: Page, scenario: Scenario = {}): Promise<void
         await reply(route, undefined, {
           publicKey: 'TEST-public-key',
           donorFields: scenario.donorFields ?? { name: true, message: true },
-          durations: { reservationMinutes: 15, pixMinutes: 31 },
+          durations: { pixMinutes: 31 },
         });
         return;
       case '/reservas':

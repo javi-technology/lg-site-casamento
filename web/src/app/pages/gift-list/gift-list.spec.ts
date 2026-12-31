@@ -2,7 +2,16 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiError, GiftApi, type PublicGift, type ReservationView } from '../../gifts/gift-api';
 import { SITE_CONFIG, type SiteConfig } from '../../site-config.model';
-import { TEST_CONFIG, deferred, gift, normalize, text, view } from '../../testing';
+import {
+  PHOTO,
+  TEST_CONFIG,
+  deferred,
+  gift,
+  normalize,
+  text,
+  view,
+  whatsappSentence,
+} from '../../testing';
 import { GiftListPage } from './gift-list';
 
 describe('GiftListPage', () => {
@@ -82,69 +91,59 @@ describe('GiftListPage', () => {
       const { page } = await render();
 
       const link = page.querySelector('footer a');
-      expect(text(link)).toBe('Fale com os noivos no WhatsApp');
+      expect(whatsappSentence(link)).toEqual({
+        sentence: 'Dúvidas? Fale com os noivos no WhatsApp.',
+        link: 'Fale com os noivos no WhatsApp.',
+        nowrap: false,
+      });
       expect(link?.getAttribute('href')).toBe('https://wa.me/5511900000000');
     });
   });
 
   describe('cards', () => {
-    it('mostra foto 4:3 decorativa, nome, preço e o botão com nome acessível', async () => {
+    it('mostra a ilustração 4:3 decorativa (alt vazio), nome, preço e o botão com nome acessível', async () => {
       listGifts.mockResolvedValue([gift()]);
       const { page } = await render();
 
       const [card] = cards(page);
       const img = card?.querySelector('img');
       expect(img?.getAttribute('alt')).toBe('');
-      expect(img?.getAttribute('src')).toBe('/presentes-exemplo/tacas.svg');
+      expect(img?.getAttribute('src')).toBe(PHOTO);
+      expect(img?.getAttribute('width')).toBe('400');
+      expect(img?.getAttribute('height')).toBe('300');
+      expect(img?.getAttribute('loading')).toBe('lazy');
       expect(img?.className).toContain('aspect-[4/3]');
-      expect(text(card?.querySelector('h2'))).toBe('Par de taças');
-      expect(text(card?.querySelector('[data-testid="preco"]'))).toBe('R$ 120,00');
+      expect(text(card?.querySelector('h2'))).toBe('Um pedido de iFood');
+      expect(text(card?.querySelector('[data-testid="preco"]'))).toBe('R$ 100,00');
       const button = card?.querySelector('a.btn');
       expect(text(button)).toBe('Presentear');
       expect(normalize(button?.getAttribute('aria-label'))).toBe(
-        'Presentear: Par de taças, R$ 120,00',
+        'Presentear: Um pedido de iFood, R$ 100,00',
       );
-      expect(button?.getAttribute('href')).toBe('/lista-de-presentes/tacas/presentear');
+      expect(button?.getAttribute('href')).toBe('/lista-de-presentes/pedido-de-ifood/presentear');
       expect(card?.querySelectorAll('a, button')).toHaveLength(1);
     });
 
-    it.each([
-      ['cota única', { quantityTotal: 1, quantityAvailable: 1 }, ''],
-      ['várias livres', { quantityTotal: 5, quantityAvailable: 3 }, 'Restam 3 de 5'],
-      ['uma livre', { quantityTotal: 5, quantityAvailable: 1 }, 'Resta 1'],
-    ])('texto de cota com %s', async (_caso, over, expected) => {
-      listGifts.mockResolvedValue([gift(over)]);
+    it('sem cota (#24): nenhum texto de cota, "Já presenteado" nem foto apagada', async () => {
+      listGifts.mockResolvedValue([gift(), gift({ id: 'robo-aspirador', name: 'Robô aspirador' })]);
       const { page } = await render();
 
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(expected);
+      expect(page.querySelector('[data-testid="cota"]')).toBeNull();
+      expect(page.querySelector('[data-testid="ja-presenteado"]')).toBeNull();
+      expect(text(page)).not.toMatch(/Já presenteado|Resta|Em pagamento por outra pessoa/);
+      expect(page.querySelector('img')?.className).not.toContain('grayscale');
+      const buttons = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) => text(a));
+      expect(buttons).toEqual(['Presentear', 'Presentear']);
     });
 
-    it('com tudo em pagamento por outra pessoa: aviso sem botão', async () => {
+    it('mostra os presentes na ordem do catálogo', async () => {
       listGifts.mockResolvedValue([
-        gift({ quantityTotal: 2, quantityAvailable: 0, status: 'reserved' }),
+        gift({ id: 'b', name: 'Segundo' }),
+        gift({ id: 'a', name: 'Primeiro' }),
       ]);
       const { page } = await render();
 
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(
-        'Em pagamento por outra pessoa. Se o pagamento não sair, o presente volta a ficar disponível. Volte mais tarde.',
-      );
-      expect(page.querySelector('[data-testid="presente"] a')).toBeNull();
-    });
-
-    it('esgotado: "Já presenteado" com ícone no lugar do botão, e vai para o fim', async () => {
-      listGifts.mockResolvedValue([
-        gift({ id: 'tacas', name: 'Par de taças', quantityAvailable: 0, status: 'sold_out' }),
-        gift({ id: 'xicaras', name: 'Jogo de xícaras' }),
-      ]);
-      const { page } = await render();
-
-      expect(names(page)).toEqual(['Jogo de xícaras', 'Par de taças']);
-      const soldOut = cards(page)[1];
-      expect(soldOut?.querySelector('a, button')).toBeNull();
-      const label = soldOut?.querySelector('[data-testid="ja-presenteado"]');
-      expect(text(label)).toBe('Já presenteado');
-      expect(label?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-      expect(soldOut?.querySelector('img')?.className).toContain('grayscale');
+      expect(names(page)).toEqual(['Segundo', 'Primeiro']);
     });
 
     it('usa uma coluna, duas a partir de 640px e três a partir de 1024px, até 72rem', async () => {
@@ -186,7 +185,11 @@ describe('GiftListPage', () => {
 
       expect(listGifts).toHaveBeenCalledTimes(2);
       const again = page.querySelector('[role="alert"]');
-      expect(text(again?.querySelector('a'))).toBe('Fale com os noivos no WhatsApp');
+      expect(whatsappSentence(again?.querySelector('a'))).toEqual({
+        sentence: 'Se continuar, fale com os noivos no WhatsApp.',
+        link: 'fale com os noivos no WhatsApp.',
+        nowrap: false,
+      });
     });
 
     it('tentar de novo com sucesso mostra a lista', async () => {
@@ -225,31 +228,16 @@ describe('GiftListPage', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     }
 
-    it('atualiza as cotas sem mudar a ordem nem anunciar', async () => {
-      listGifts.mockResolvedValueOnce([
-        gift({ id: 'tacas', name: 'Par de taças', quantityTotal: 5, quantityAvailable: 3 }),
-        gift({ id: 'xicaras', name: 'Jogo de xícaras' }),
-      ]);
+    it('atualiza a lista sem anunciar', async () => {
+      listGifts.mockResolvedValueOnce([gift()]);
       const { fixture, page } = await render();
-      listGifts.mockResolvedValueOnce([
-        gift({
-          id: 'tacas',
-          name: 'Par de taças',
-          quantityTotal: 5,
-          quantityAvailable: 0,
-          status: 'sold_out',
-        }),
-        gift({ id: 'xicaras', name: 'Jogo de xícaras' }),
-      ]);
+      listGifts.mockResolvedValueOnce([gift(), gift({ id: 'novo', name: 'Presente novo' })]);
 
       showTab();
       await settle(fixture);
 
       expect(listGifts).toHaveBeenCalledTimes(2);
-      expect(names(page)).toEqual(['Par de taças', 'Jogo de xícaras']);
-      expect(text(cards(page)[0]?.querySelector('[data-testid="ja-presenteado"]'))).toBe(
-        'Já presenteado',
-      );
+      expect(names(page)).toEqual(['Um pedido de iFood', 'Presente novo']);
       expect(page.querySelector('[role="status"]')).toBeNull();
     });
 
@@ -265,147 +253,103 @@ describe('GiftListPage', () => {
       expect(page.querySelector('[role="alert"]')).toBeNull();
     });
   });
-  describe('reserva própria neste aparelho', () => {
+  describe('pagamento próprio neste aparelho', () => {
     const KEY = '0b6f8a3e-6a0c-4a8e-9a65-1f0d7e1d2c3a';
-    const OTHER_TEXT =
-      'Em pagamento por outra pessoa. Se o pagamento não sair, o presente volta a ficar disponível. Volte mais tarde.';
 
-    function storeKey(giftId = 'tacas', key = KEY) {
+    function storeKey(giftId = 'pedido-de-ifood', key = KEY) {
       localStorage.setItem(
         'lg-presentes-reservas',
         JSON.stringify({ [giftId]: { key, savedAt: Date.now() } }),
       );
     }
 
-    const reserved = () =>
-      gift({ id: 'tacas', name: 'Par de taças', quantityAvailable: 0, status: 'reserved' });
-
-    it('mostra "Seu pagamento está em análise." no lugar de "Em pagamento por outra pessoa"', async () => {
-      storeKey();
-      listGifts.mockResolvedValue([reserved(), gift({ id: 'xicaras', name: 'Jogo de xícaras' })]);
-      status.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
-      const { page } = await render();
-
-      expect(status).toHaveBeenCalledTimes(1);
-      expect(status).toHaveBeenCalledWith(KEY);
-      const card = cards(page)[0];
-      expect(text(card?.querySelector('[data-testid="cota"]'))).toBe(
-        'Seu pagamento está em análise.',
-      );
-      expect(text(page)).not.toContain('Em pagamento por outra pessoa');
-      const link = card?.querySelector('a');
-      expect(text(link)).toBe('Ver meu pagamento');
-      expect(link?.getAttribute('href')).toBe('/lista-de-presentes/tacas/presentear');
-      expect(link?.getAttribute('aria-label')).toBe('Ver meu pagamento: Par de taças');
-    });
-
-    it.each([
-      ['active', 'Seu pagamento está em andamento.'],
-      ['pix_pending', 'Seu pagamento está em andamento.'],
-      ['processing', 'Seu pagamento está em andamento.'],
-      ['refund', 'Seu pagamento será devolvido.'],
-    ] as const)('estado %s: "%s"', async (state, expected) => {
-      storeKey();
-      listGifts.mockResolvedValue([reserved()]);
-      status.mockResolvedValue(view({ state }));
-      const { page } = await render();
-
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(expected);
-    });
-
-    it('reserva que já acabou (vencida ou cancelada) não muda o card', async () => {
-      storeKey();
-      listGifts.mockResolvedValue([reserved()]);
-      status.mockResolvedValue(view({ state: 'expired' }));
-      const { page } = await render();
-
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(OTHER_TEXT);
-      expect(page.querySelector('[data-testid="presente"] a')).toBeNull();
-    });
+    const own = (page: HTMLElement) => text(page.querySelector('[data-testid="minha-reserva"]'));
+    const links = (page: HTMLElement) =>
+      [...page.querySelectorAll('[data-testid="presente"] a')].map((a) => text(a));
 
     it.each([
       ['in_process', 'Seu pagamento está em análise.'],
       ['active', 'Seu pagamento está em andamento.'],
       ['pix_pending', 'Seu pagamento está em andamento.'],
       ['processing', 'Seu pagamento está em andamento.'],
-      ['refund', 'Seu pagamento será devolvido.'],
     ] as const)(
-      'com unidades livres e estado %s: troca "Presentear" por "Ver meu pagamento"',
+      'em andamento (%s): "%s" e "Ver meu pagamento" no lugar de "Presentear"',
       async (state, expected) => {
         storeKey();
-        listGifts.mockResolvedValue([gift({ quantityTotal: 3, quantityAvailable: 2 })]);
+        listGifts.mockResolvedValue([gift(), gift({ id: 'robo-aspirador', name: 'Robô' })]);
         status.mockResolvedValue(view({ state }));
         const { page } = await render();
 
-        expect(text(page.querySelector('[data-testid="cota"]'))).toBe(expected);
-        const links = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) => text(a));
-        expect(links).toEqual(['Ver meu pagamento']);
+        expect(status).toHaveBeenCalledTimes(1);
+        expect(status).toHaveBeenCalledWith(KEY);
+        expect(own(page)).toBe(expected);
+        const link = cards(page)[0]?.querySelector('a');
+        expect(text(link)).toBe('Ver meu pagamento');
+        expect(link?.getAttribute('href')).toBe('/lista-de-presentes/pedido-de-ifood/presentear');
+        expect(link?.getAttribute('aria-label')).toBe('Ver meu pagamento: Um pedido de iFood');
+        expect(links(page)).toEqual(['Ver meu pagamento', 'Presentear']);
       },
     );
 
-    it('confirmado com unidades livres: a linha, depois a cota e o "Presentear" normais', async () => {
+    it.each([
+      ['approved', 'Seu presente foi confirmado.'],
+      ['refunded', 'Seu pagamento foi devolvido pelo Mercado Pago.'],
+    ] as const)(
+      '%s: a linha e o "Presentear" de volta, para presentear de novo',
+      async (state, line) => {
+        storeKey();
+        listGifts.mockResolvedValue([gift()]);
+        status.mockResolvedValue(view({ state }));
+        const { page } = await render();
+
+        expect(own(page)).toBe(line);
+        expect(links(page)).toEqual(['Presentear']);
+      },
+    );
+
+    it('pedido cancelado não muda o card', async () => {
       storeKey();
-      listGifts.mockResolvedValue([gift({ quantityTotal: 3, quantityAvailable: 2 })]);
-      status.mockResolvedValue(view({ state: 'approved' }));
+      listGifts.mockResolvedValue([gift()]);
+      status.mockResolvedValue(view({ state: 'cancelled' }));
       const { page } = await render();
 
-      const own = page.querySelector('[data-testid="minha-reserva"]');
-      const quota = page.querySelector('[data-testid="cota"]');
-      expect(text(own)).toBe('Seu presente foi confirmado.');
-      expect(text(quota)).toBe('Restam 2 de 3');
-      expect(own?.nextElementSibling).toBe(quota);
-      const links = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) => text(a));
-      expect(links).toEqual(['Presentear']);
-    });
-
-    it('confirmado e esgotado: a linha e o "Já presenteado" normal, sem "Ver meu pagamento"', async () => {
-      storeKey();
-      listGifts.mockResolvedValue([gift({ quantityAvailable: 0, status: 'sold_out' })]);
-      status.mockResolvedValue(view({ state: 'approved' }));
-      const { page } = await render();
-
-      expect(text(page.querySelector('[data-testid="minha-reserva"]'))).toBe(
-        'Seu presente foi confirmado.',
-      );
-      expect(text(page.querySelector('[data-testid="ja-presenteado"]'))).toBe('Já presenteado');
-      expect(page.querySelector('[data-testid="presente"] a')).toBeNull();
+      expect(page.querySelector('[data-testid="minha-reserva"]')).toBeNull();
+      expect(links(page)).toEqual(['Presentear']);
     });
 
     it('"Ver meu pagamento" tem nome acessível único por card', async () => {
       localStorage.setItem(
         'lg-presentes-reservas',
         JSON.stringify({
-          tacas: { key: KEY, savedAt: Date.now() },
-          xicaras: { key: 'f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b', savedAt: Date.now() },
+          'pedido-de-ifood': { key: KEY, savedAt: Date.now() },
+          'robo-aspirador': { key: 'f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b', savedAt: Date.now() },
         }),
       );
-      listGifts.mockResolvedValue([
-        reserved(),
-        gift({ id: 'xicaras', name: 'Jogo de xícaras', quantityAvailable: 0, status: 'reserved' }),
-      ]);
-      status.mockResolvedValue(view({ state: 'in_process', expiresAt: null }));
+      listGifts.mockResolvedValue([gift(), gift({ id: 'robo-aspirador', name: 'Robô aspirador' })]);
+      status.mockResolvedValue(view({ state: 'in_process' }));
       const { page } = await render();
 
       const labels = [...page.querySelectorAll('[data-testid="presente"] a')].map((a) =>
         a.getAttribute('aria-label'),
       );
       expect(labels).toEqual([
-        'Ver meu pagamento: Par de taças',
-        'Ver meu pagamento: Jogo de xícaras',
+        'Ver meu pagamento: Um pedido de iFood',
+        'Ver meu pagamento: Robô aspirador',
       ]);
     });
 
     it('se o servidor não conhece a chave ou falha, o card fica como sempre', async () => {
       storeKey();
-      listGifts.mockResolvedValue([reserved()]);
+      listGifts.mockResolvedValue([gift()]);
       status.mockRejectedValue(new ApiError(404, 'reservation_not_found'));
       const { page } = await render();
 
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(OTHER_TEXT);
+      expect(page.querySelector('[data-testid="minha-reserva"]')).toBeNull();
+      expect(links(page)).toEqual(['Presentear']);
     });
 
-    it('sem chave guardada, não consulta reserva nenhuma', async () => {
-      listGifts.mockResolvedValue([reserved()]);
+    it('sem chave guardada, não consulta pagamento nenhum', async () => {
+      listGifts.mockResolvedValue([gift()]);
       await render();
 
       expect(status).not.toHaveBeenCalled();
@@ -413,7 +357,7 @@ describe('GiftListPage', () => {
 
     it('ignora chave de presente que não está na lista', async () => {
       storeKey('sumiu');
-      listGifts.mockResolvedValue([reserved()]);
+      listGifts.mockResolvedValue([gift()]);
       await render();
 
       expect(status).not.toHaveBeenCalled();
@@ -423,18 +367,18 @@ describe('GiftListPage', () => {
       vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
         throw new DOMException('bloqueado', 'SecurityError');
       });
-      listGifts.mockResolvedValue([reserved()]);
+      listGifts.mockResolvedValue([gift()]);
       const { page } = await render();
 
       expect(cards(page)).toHaveLength(1);
-      expect(text(page.querySelector('[data-testid="cota"]'))).toBe(OTHER_TEXT);
+      expect(links(page)).toEqual(['Presentear']);
       expect(status).not.toHaveBeenCalled();
     });
 
-    it('ao voltar à aba, atualiza também o estado da própria reserva', async () => {
+    it('ao voltar à aba, atualiza também o estado do próprio pagamento', async () => {
       storeKey();
-      listGifts.mockResolvedValue([reserved()]);
-      status.mockResolvedValueOnce(view({ state: 'in_process', expiresAt: null }));
+      listGifts.mockResolvedValue([gift()]);
+      status.mockResolvedValueOnce(view({ state: 'in_process' }));
       const { fixture, page } = await render();
       status.mockResolvedValueOnce(view({ state: 'approved' }));
 
@@ -446,9 +390,8 @@ describe('GiftListPage', () => {
         fixture.detectChanges();
       }
 
-      expect(text(page.querySelector('[data-testid="minha-reserva"]'))).toBe(
-        'Seu presente foi confirmado.',
-      );
+      expect(own(page)).toBe('Seu presente foi confirmado.');
+      expect(links(page)).toEqual(['Presentear']);
     });
   });
 });

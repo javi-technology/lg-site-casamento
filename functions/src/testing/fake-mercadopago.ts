@@ -4,7 +4,6 @@ import {
   type MercadoPagoClient,
   type MpPayment,
   type MpPaymentStatus,
-  type MpRefund,
 } from '../mercadopago/client';
 
 type Outcome =
@@ -17,13 +16,10 @@ type Outcome =
 export class FakeMercadoPago implements MercadoPagoClient {
   readonly payments = new Map<string, MpPayment>();
   readonly createCalls: { body: Record<string, unknown>; idempotencyKey: string }[] = [];
-  readonly refundCalls: { id: string; idempotencyKey: string }[] = [];
   readonly cancelCalls: string[] = [];
   private readonly byKey = new Map<string, string>();
-  private readonly refundsByKey = new Map<string, MpRefund>();
   private nextId = 9_000_000_001;
   private outcomes: Outcome[] = [];
-  refundFailures = 0;
 
   /** Próximos resultados de `createPayment`, em ordem. Sem resultado: pix pendente / cartão aprovado. */
   willCreate(...outcomes: Outcome[]): void {
@@ -91,20 +87,6 @@ export class FakeMercadoPago implements MercadoPagoClient {
     if (!payment) return Promise.reject(new MercadoPagoRequestError(404));
     if (payment.status !== 'pending') return Promise.reject(new MercadoPagoRequestError(400));
     return Promise.resolve(this.setStatus(id, 'cancelled'));
-  }
-
-  refundPayment(id: string, idempotencyKey: string): Promise<MpRefund> {
-    this.refundCalls.push({ id, idempotencyKey });
-    if (this.refundFailures > 0) {
-      this.refundFailures -= 1;
-      return Promise.reject(new MercadoPagoUnavailableError(503));
-    }
-    const known = this.refundsByKey.get(idempotencyKey);
-    if (known) return Promise.resolve(known);
-    const refund = { id: `r${id}`, status: 'approved' };
-    this.refundsByKey.set(idempotencyKey, refund);
-    this.setStatus(id, 'refunded');
-    return Promise.resolve(refund);
   }
 }
 

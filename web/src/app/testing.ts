@@ -12,6 +12,18 @@ export function normalize(value: string | null | undefined): string {
   return (value ?? '').replace(/[\s\u00a0]+/g, ' ').trim();
 }
 
+/**
+ * Frase com o link do WhatsApp: devolve o texto do parágrafo e o do link. O ponto final fica dentro
+ * do link, para nunca ficar sozinho numa linha, e não há trecho sem quebra que estoure o alerta.
+ */
+export function whatsappSentence(link: Element | null | undefined) {
+  return {
+    sentence: text(link?.closest('p')),
+    link: text(link),
+    nowrap: link?.closest('p')?.querySelector('.whitespace-nowrap') != null,
+  };
+}
+
 /** Promessa controlada pelo teste. */
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -30,26 +42,20 @@ export const TEST_CONFIG: SiteConfig = {
   mapUrl: 'https://example.test/mapa',
 };
 
+/** Ilustração do presente de teste (o mapa de fotos fica em functions/src/catalog/photos.ts). */
+export const PHOTO = '/presentes/pedido-de-ifood.svg';
+
 export const gift = (over: Partial<PublicGift> = {}): PublicGift => ({
-  id: 'tacas',
-  name: 'Par de taças',
-  imageUrl: '/presentes-exemplo/tacas.svg',
-  priceCents: 12000,
-  quantityTotal: 1,
-  quantityAvailable: 1,
-  status: 'available',
+  id: 'pedido-de-ifood',
+  name: 'Um pedido de iFood',
+  imageUrl: PHOTO,
+  priceCents: 10000,
   ...over,
 });
 
 export const view = (over: Partial<ReservationView> = {}): ReservationView => ({
   state: 'active',
-  gift: {
-    id: 'tacas',
-    name: 'Par de taças',
-    imageUrl: '/presentes-exemplo/tacas.svg',
-    priceCents: 12000,
-  },
-  expiresAt: '2026-12-27T17:35:00.000Z',
+  gift: { id: 'pedido-de-ifood', name: 'Um pedido de iFood', imageUrl: PHOTO, priceCents: 10000 },
   donor: { name: 'Ana', message: 'Felicidades!', email: 'ana@example.com' },
   pix: null,
   lastResult: null,

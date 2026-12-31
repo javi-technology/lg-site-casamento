@@ -1,5 +1,6 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { photoFor } from '../catalog/photos';
 
 /**
  * Firestore do emulador para os testes. Cada arquivo de teste usa um projeto próprio, para que os
@@ -35,23 +36,18 @@ export interface GiftSeed {
   name?: string;
   imageUrl?: string;
   priceCents?: number;
-  quantityTotal?: number;
-  quantityRemaining?: number;
-  quantityReserved?: number;
   order?: number;
 }
 
+/** Grava um presente do catálogo, sem cota: cada um pode ser escolhido por quantos quiserem. */
 export async function seedGift(db: Firestore, id: string, data: GiftSeed = {}): Promise<void> {
   await db
     .collection('gifts')
     .doc(id)
     .set({
-      name: 'Par de taças',
-      imageUrl: '/presentes-exemplo/tacas.svg',
-      priceCents: 12000,
-      quantityTotal: 1,
-      quantityRemaining: data.quantityTotal ?? 1,
-      quantityReserved: 0,
+      name: 'Um pedido de iFood',
+      imageUrl: photoFor('pedido-de-ifood'),
+      priceCents: 10000,
       order: 1,
       ...data,
     });

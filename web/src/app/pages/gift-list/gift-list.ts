@@ -13,8 +13,6 @@ import {
   giftAccessibleName,
   ownReservationBlocks,
   ownReservationText,
-  quotaText,
-  sortSoldOutLast,
 } from '../../gifts/format';
 import { GiftApi, type PublicGift, type ReservationState } from '../../gifts/gift-api';
 import { ReservationKeys } from '../../gifts/reservation-keys';
@@ -26,11 +24,10 @@ type LoadState = 'loading' | 'error' | 'ready';
 interface GiftCard {
   gift: PublicGift;
   price: string;
-  quota: string | null;
   accessibleName: string;
-  /** Linha própria que fica acima da cota normal (presente já confirmado). */
+  /** Estado do pagamento deste aparelho para o presente (em andamento, confirmado, devolvido). */
   ownLine: string | null;
-  /** Reserva deste aparelho em andamento ou em estorno: "Ver meu pagamento" no lugar do botão. */
+  /** Pagamento deste aparelho em andamento: "Ver meu pagamento" no lugar de "Presentear". */
   own: boolean;
 }
 
@@ -58,21 +55,16 @@ export class GiftListPage {
   private readonly gifts = signal<PublicGift[]>([]);
   /** Estado das reservas deste aparelho, por presente (só quem tem a chave consulta). */
   private readonly ownStates = signal<ReadonlyMap<string, ReservationState>>(new Map());
-  /** Ordem fixada na primeira carga: os esgotados vão para o fim e ninguém se move depois. */
-  private order: string[] | null = null;
 
   protected readonly cards = computed<GiftCard[]>(() =>
     this.gifts().map((gift) => {
       const state = this.ownStates().get(gift.id);
-      const ownText = state ? ownReservationText(state) : null;
-      const blocks = !!state && ownReservationBlocks(state);
       return {
         gift,
         price: formatPrice(gift.priceCents),
-        quota: blocks ? ownText : quotaText(gift),
         accessibleName: giftAccessibleName(gift),
-        ownLine: blocks ? null : ownText,
-        own: blocks,
+        ownLine: state ? ownReservationText(state) : null,
+        own: !!state && ownReservationBlocks(state),
       };
     }),
   );
@@ -95,7 +87,7 @@ export class GiftListPage {
     try {
       const gifts = await this.api.listGifts();
       await this.loadOwnStates(gifts);
-      this.show(gifts);
+      this.gifts.set(gifts);
       this.state.set('ready');
     } catch {
       this.failures.update((n) => n + 1);
@@ -103,18 +95,18 @@ export class GiftListPage {
     }
   }
 
-  /** Atualiza as cotas em silêncio; se falhar, a lista na tela fica como está. */
+  /** Atualiza a lista em silêncio; se falhar, a lista na tela fica como está. */
   private async refresh(): Promise<void> {
     try {
       const gifts = await this.api.listGifts();
       await this.loadOwnStates(gifts);
-      this.show(gifts);
+      this.gifts.set(gifts);
     } catch {
       // Mantém o que já estava na tela.
     }
   }
 
-  /** Consulta, pela chave guardada, as reservas deste aparelho; falhas não mudam o card. */
+  /** Consulta, pela chave guardada, os pagamentos deste aparelho; falhas não mudam o card. */
   private async loadOwnStates(gifts: readonly PublicGift[]): Promise<void> {
     const ids = new Set(gifts.map((g) => g.id));
     const mine = this.keys.all().filter((entry) => ids.has(entry.giftId));
@@ -128,17 +120,5 @@ export class GiftListPage {
       }),
     );
     this.ownStates.set(new Map(results.filter((r) => r !== null)));
-  }
-
-  private show(gifts: PublicGift[]): void {
-    if (!this.order) {
-      this.order = sortSoldOutLast(gifts).map((g) => g.id);
-    }
-    const known = new Set(this.order);
-    this.order.push(...gifts.filter((g) => !known.has(g.id)).map((g) => g.id));
-    const byId = new Map(gifts.map((g) => [g.id, g]));
-    this.gifts.set(
-      this.order.map((id) => byId.get(id)).filter((g): g is PublicGift => g !== undefined),
-    );
   }
 }

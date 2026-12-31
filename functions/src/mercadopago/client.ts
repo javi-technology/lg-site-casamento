@@ -29,17 +29,11 @@ export interface MpPayment {
   pix: { qrCode: string; qrCodeBase64: string } | null;
 }
 
-export interface MpRefund {
-  id: string;
-  status: string;
-}
-
 export interface MercadoPagoClient {
   createPayment(body: Record<string, unknown>, idempotencyKey: string): Promise<MpPayment>;
   getPayment(id: string): Promise<MpPayment>;
   searchByExternalReference(externalReference: string): Promise<MpPayment[]>;
   cancelPayment(id: string): Promise<MpPayment>;
-  refundPayment(id: string, idempotencyKey: string): Promise<MpRefund>;
 }
 
 /** O Mercado Pago respondeu 4xx: a requisição foi recusada e repetir igual não adianta. */
@@ -154,16 +148,6 @@ export function createMercadoPagoClient(options: MercadoPagoClientOptions): Merc
     async cancelPayment(id) {
       assertPaymentId(id);
       return toPayment(await request('PUT', `/v1/payments/${id}`, { status: 'cancelled' }));
-    },
-    async refundPayment(id, idempotencyKey) {
-      assertPaymentId(id);
-      const raw = await request(
-        'POST',
-        `/v1/payments/${id}/refunds`,
-        {},
-        { 'x-idempotency-key': idempotencyKey, 'x-render-in-process-refunds': 'true' },
-      );
-      return { id: str(raw['id']) ?? '', status: str(raw['status']) ?? 'unknown' };
     },
   };
 }

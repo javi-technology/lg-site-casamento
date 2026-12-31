@@ -1,22 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { emulatorFirestore } from '../testing/firestore';
-import { seedExampleCatalog } from '../seed/example-catalog';
+import { seedGiftCatalog } from '../seed/gift-catalog';
 import { readGiftCatalogGate, readGiftCatalogProblems } from './gift-catalog';
 
 const PROJECT = 'demo-gift-catalog-check';
 const SCRIPT = resolve(import.meta.dirname, '../../scripts/check-gift-catalog.ts');
 const { db, clear, close } = emulatorFirestore(PROJECT);
 
-const REAL_GIFT = {
-  name: 'Jogo de panelas',
-  imageUrl: '/presentes/panelas.jpg',
-  priceCents: 45000,
-  quantityTotal: 2,
-  quantityRemaining: 2,
-  quantityReserved: 0,
-  order: 1,
-};
+const SEED_ENV = { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' };
 
 /** Roda o script de verdade contra o emulador; o timeout pega conexão que não fecha. */
 function runScript(...args: string[]) {
@@ -36,14 +28,17 @@ describe('readGiftCatalogProblems (Firestore)', () => {
     expect((await readGiftCatalogProblems(db)).join('\n')).toContain('vazio');
   });
 
-  it('recusa o catálogo de exemplo do seed', async () => {
-    await seedExampleCatalog(db, { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' });
-    expect(await readGiftCatalogProblems(db)).toHaveLength(3);
+  it('aceita o seed: os 20 presentes com as ilustrações do mapa', async () => {
+    await seedGiftCatalog(db, SEED_ENV);
+    expect(await readGiftCatalogProblems(db)).toEqual([]);
   });
 
-  it('aceita presentes reais', async () => {
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
-    expect(await readGiftCatalogProblems(db)).toEqual([]);
+  it('recusa presente com a foto provisória genérica', async () => {
+    await seedGiftCatalog(db, SEED_ENV);
+    await db.doc('gifts/robo-aspirador').update({ imageUrl: '/presentes/provisoria.svg' });
+    expect(await readGiftCatalogProblems(db)).toEqual([
+      'gifts/robo-aspirador: foto provisória; troque pela definitiva.',
+    ]);
   });
 });
 
@@ -54,8 +49,9 @@ describe('readGiftCatalogGate (flag da issue #20)', () => {
     expect(await readGiftCatalogGate(db)).toEqual({ giftsEnabled: false, problems: [] });
   });
 
-  it('com a flag desligada não exige o catálogo nem com o seed de exemplo', async () => {
-    await seedExampleCatalog(db, { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' });
+  it('com a flag desligada não exige o catálogo nem com foto provisória', async () => {
+    await seedGiftCatalog(db, SEED_ENV);
+    await db.doc('gifts/robo-aspirador').update({ imageUrl: '/presentes/provisoria.svg' });
     expect(await readGiftCatalogGate(db)).toEqual({ giftsEnabled: false, problems: [] });
   });
 
@@ -71,15 +67,16 @@ describe('readGiftCatalogGate (flag da issue #20)', () => {
     expect(gate.problems.join('\n')).toContain('vazio');
   });
 
-  it('com a flag ligada recusa o seed de exemplo', async () => {
+  it('com a flag ligada recusa foto provisória: a flag segue protegendo produção', async () => {
     await flagOn();
-    await seedExampleCatalog(db, { FIRESTORE_EMULATOR_HOST: 'x', GCLOUD_PROJECT: 'demo-x' });
-    expect((await readGiftCatalogGate(db)).problems).toHaveLength(3);
+    await seedGiftCatalog(db, SEED_ENV);
+    await db.doc('gifts/robo-aspirador').update({ imageUrl: '/presentes/provisoria.svg' });
+    expect((await readGiftCatalogGate(db)).problems).toHaveLength(1);
   });
 
-  it('com a flag ligada aceita o catálogo real', async () => {
+  it('com a flag ligada aceita o catálogo real com as ilustrações', async () => {
     await flagOn();
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
+    await seedGiftCatalog(db, SEED_ENV);
     expect(await readGiftCatalogGate(db)).toEqual({ giftsEnabled: true, problems: [] });
   });
 });
@@ -99,7 +96,7 @@ describe('scripts/check-gift-catalog.ts', () => {
     expect(empty.status).toBe(1);
     expect(empty.output).toContain('vazio');
 
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
+    await seedGiftCatalog(db, SEED_ENV);
     const ready = runScript('--exigir');
     expect(ready.output).toContain('pronto para publicar');
     expect(ready.status).toBe(0);
@@ -140,11 +137,22 @@ describe('scripts/check-gift-catalog.ts', () => {
 
   it('sai com 0 e encerra as conexões quando o catálogo é real', async () => {
     await flagOn();
-    await db.collection('gifts').doc('panelas').set(REAL_GIFT);
+    await seedGiftCatalog(db, SEED_ENV);
     const result = runScript();
     expect(result.signal).toBeNull();
     expect(result.output).toContain('pronto para publicar');
     expect(result.status).toBe(0);
+  });
+
+  it('com a flag ligada e foto provisória sai com 1 e cita só o id', async () => {
+    await flagOn();
+    await seedGiftCatalog(db, SEED_ENV);
+    await db.doc('gifts/robo-aspirador').update({ imageUrl: '/presentes/provisoria.svg' });
+    const result = runScript();
+    expect(result.signal).toBeNull();
+    expect(result.output).toContain('gifts/robo-aspirador: foto provisória');
+    expect(result.output).not.toContain('Robô');
+    expect(result.status).toBe(1);
   });
 
   it('sai com 1 e lista só os ids quando há problema', async () => {
@@ -152,7 +160,7 @@ describe('scripts/check-gift-catalog.ts', () => {
     await db
       .collection('gifts')
       .doc('par-de-tacas')
-      .set({ ...REAL_GIFT, name: 'Taças (exemplo)' });
+      .set({ name: 'Taças (exemplo)', imageUrl: '/x.jpg', priceCents: 100, order: 1 });
     const result = runScript();
     expect(result.signal).toBeNull();
     expect(result.status).toBe(1);

@@ -43,11 +43,8 @@ async function writeDoc(path, fields) {
 }
 await writeDoc('gifts/smoke', {
   name: { stringValue: 'Presente do smoke (exemplo)' },
-  imageUrl: { stringValue: '/presentes-exemplo/tacas.svg' },
+  imageUrl: { stringValue: '/presentes/pedido-de-ifood.svg' },
   priceCents: { integerValue: '12000' },
-  quantityTotal: { integerValue: '1' },
-  quantityRemaining: { integerValue: '1' },
-  quantityReserved: { integerValue: '0' },
   order: { integerValue: '1' },
   example: { booleanValue: true },
 });
@@ -59,7 +56,8 @@ const config = await fetch(`${base}/api/config`);
 assert.equal(config.status, 200, `/api/config: status ${String(config.status)}`);
 const body = await config.json();
 assert.equal(typeof body.publicKey, 'string', '/api/config traz a public key');
-assert.equal(typeof body.durations?.reservationMinutes, 'number', '/api/config traz as durações');
+assert.equal(typeof body.durations?.pixMinutes, 'number', '/api/config traz a validade do Pix');
+assert.equal(body.durations?.reservationMinutes, undefined, 'sem prazo de reserva (#24)');
 
 const gifts = await fetch(`${base}/api/presentes`);
 assert.equal(gifts.status, 200, `/api/presentes: status ${String(gifts.status)}`);

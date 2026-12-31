@@ -1,5 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 // Com extensão: o script check-gift-catalog roda este arquivo direto no Node, sem bundle.
+import { GIFT_CATALOG, type CatalogGift } from '../catalog/gifts.ts';
+import { GIFT_PHOTOS, isProvisionalPhoto } from '../catalog/photos.ts';
 import { readGiftsFlag } from '../site/gifts-flag.ts';
 
 /** Documento da coleção `gifts`: id e campos, como vêm do Firestore. */
@@ -11,28 +13,36 @@ export interface GiftDoc {
 const positiveInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0;
 
-const nonNegativeInteger = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const filledText = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
 
-/** Estoque coerente: restante entre 0 e o total, reservado entre 0 e o restante (esgotado vale). */
-function validStock(data: Record<string, unknown>): boolean {
-  const total = data['quantityTotal'];
-  const remaining = data['quantityRemaining'];
-  const reserved = data['quantityReserved'];
+function isExample(data: Record<string, unknown>): boolean {
+  const name = data['name'];
+  const imageUrl = data['imageUrl'];
   return (
-    positiveInteger(total) &&
-    nonNegativeInteger(remaining) &&
-    nonNegativeInteger(reserved) &&
-    remaining <= total &&
-    reserved <= remaining
+    data['example'] === true ||
+    (typeof name === 'string' && /\(exemplo\)/i.test(name)) ||
+    (typeof imageUrl === 'string' && imageUrl.startsWith('/presentes-exemplo/'))
   );
 }
 
-const filledText = (value: unknown): boolean => typeof value === 'string' && value.trim() !== '';
+function isComplete(data: Record<string, unknown>): boolean {
+  const order = data['order'];
+  return (
+    filledText(data['name']) &&
+    filledText(data['imageUrl']) &&
+    positiveInteger(data['priceCents']) &&
+    typeof order === 'number' &&
+    Number.isFinite(order)
+  );
+}
+
+const CATALOG_BY_ID = new Map<string, CatalogGift>(GIFT_CATALOG.map((g) => [g.id, g]));
 
 /**
- * Problemas que impedem publicar a lista de presentes (#6, issue #12): catálogo vazio, presentes de
- * exemplo (seed dos emuladores) ou itens incompletos. As mensagens citam só o id do documento.
+ * Problemas que impedem publicar a lista de presentes (#6, #12, #24): catálogo vazio, presentes de
+ * exemplo, itens incompletos, fora do catálogo real da #24 ou faltando, nome ou valor diferente
+ * dele, foto provisória ou foto diferente do mapa `catalog/photos.ts`. Sem cota: campos de quantidade
+ * antigos são ignorados. As mensagens citam só o id do documento.
  */
 export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
   if (gifts.length === 0) {
@@ -40,27 +50,25 @@ export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
   }
   const problems: string[] = [];
   for (const { id, data } of gifts) {
-    const name = data['name'];
+    const expected = CATALOG_BY_ID.get(id);
     const imageUrl = data['imageUrl'];
-    if (
-      data['example'] === true ||
-      (typeof name === 'string' && /\(exemplo\)/i.test(name)) ||
-      (typeof imageUrl === 'string' && imageUrl.startsWith('/presentes-exemplo/'))
-    ) {
+    if (isExample(data)) {
       problems.push(`gifts/${id}: presente de exemplo; troque pelo presente real.`);
-    } else if (
-      !filledText(name) ||
-      !filledText(imageUrl) ||
-      !positiveInteger(data['priceCents']) ||
-      typeof data['order'] !== 'number' ||
-      !Number.isFinite(data['order']) ||
-      !validStock(data)
-    ) {
-      problems.push(
-        `gifts/${id}: incompleto ou incoerente (name, imageUrl, priceCents, order, quantityTotal, ` +
-          'quantityRemaining <= quantityTotal e quantityReserved <= quantityRemaining).',
-      );
+    } else if (!isComplete(data)) {
+      problems.push(`gifts/${id}: incompleto (name, imageUrl, priceCents, order).`);
+    } else if (!expected) {
+      problems.push(`gifts/${id}: fora do catálogo da issue #24.`);
+    } else if (data['name'] !== expected.name || data['priceCents'] !== expected.priceCents) {
+      problems.push(`gifts/${id}: nome ou valor diferente do catálogo da issue #24.`);
+    } else if (typeof imageUrl === 'string' && isProvisionalPhoto(imageUrl)) {
+      problems.push(`gifts/${id}: foto provisória; troque pela definitiva.`);
+    } else if (imageUrl !== GIFT_PHOTOS[expected.id]) {
+      problems.push(`gifts/${id}: imageUrl diferente da foto em functions/src/catalog/photos.ts.`);
     }
+  }
+  const present = new Set(gifts.map((g) => g.id));
+  for (const { id } of GIFT_CATALOG) {
+    if (!present.has(id)) problems.push(`gifts/${id}: falta no Firestore.`);
   }
   return problems;
 }
@@ -80,7 +88,7 @@ export interface GiftCatalogGate {
 /**
  * Trava condicional (issue #20): com a flag `config/site.giftsEnabled` desligada, a lista de
  * presentes não aparece nem aceita reservas, então o catálogo real não é exigido. Ligada, exige a
- * coleção `gifts` real e válida, como na issue #12. `require` confere o catálogo mesmo com a flag
+ * coleção `gifts` real e válida (issues #12 e #24). `require` confere o catálogo mesmo com a flag
  * desligada: é o passo "conferir" antes de ligá-la.
  */
 export async function readGiftCatalogGate(
