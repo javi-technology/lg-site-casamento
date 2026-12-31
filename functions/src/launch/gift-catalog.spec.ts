@@ -1,21 +1,22 @@
-import { GIFT_CATALOG, type GiftId } from '../catalog/gifts';
+import { GIFT_CATALOG } from '../catalog/gifts';
 import { GIFT_PHOTOS } from '../catalog/photos';
 import { giftCatalogProblems, parseCatalogCheckArgs, type GiftDoc } from './gift-catalog';
 
 // Trava do catálogo real (issues #12 e #24): com a flag da #20 ligada, o deploy só passa com os 20
-// presentes da #24 no Firestore, com nomes e valores exatos e as fotos definitivas de
+// presentes da #24 no Firestore, com nomes e valores exatos e as ilustrações (fotos definitivas) de
 // catalog/photos.ts. Só cita ids, nunca outros dados.
 
-/** Fotos definitivas fictícias: o mapa real ainda é provisório. */
-const FINAL_PHOTOS = Object.fromEntries(
-  GIFT_CATALOG.map((g) => [g.id, `/presentes/${g.id}.jpg`]),
-) as Record<GiftId, string>;
-
-/** Os 20 presentes como devem estar no Firestore, com as fotos definitivas. */
+/** Os 20 presentes como devem estar no Firestore, com as ilustrações do mapa de fotos. */
 function realCatalog(): GiftDoc[] {
   return GIFT_CATALOG.map(({ id, name, priceCents, order }) => ({
     id,
-    data: { name, priceCents, order, imageUrl: FINAL_PHOTOS[id] },
+    data: {
+      name,
+      priceCents,
+      order,
+      imageUrl: GIFT_PHOTOS[id].src,
+      imageAlt: GIFT_PHOTOS[id].alt,
+    },
   }));
 }
 
@@ -24,8 +25,8 @@ function withGift(id: string, data: Record<string, unknown>): GiftDoc[] {
 }
 
 describe('giftCatalogProblems', () => {
-  it('aceita os 20 presentes da #24 com as fotos definitivas do mapa', () => {
-    expect(giftCatalogProblems(realCatalog(), FINAL_PHOTOS)).toEqual([]);
+  it('aceita os 20 presentes da #24 com as ilustrações do mapa (fotos definitivas)', () => {
+    expect(giftCatalogProblems(realCatalog())).toEqual([]);
   });
 
   it('não exige quantidade e ignora campos de cota antigos', () => {
@@ -33,13 +34,13 @@ describe('giftCatalogProblems', () => {
       id: g.id,
       data: { ...g.data, quantityTotal: 1, quantityRemaining: 0, quantityReserved: 0 },
     }));
-    expect(giftCatalogProblems(gifts, FINAL_PHOTOS)).toEqual([]);
+    expect(giftCatalogProblems(gifts)).toEqual([]);
   });
 
-  it('recusa a foto provisória (o mapa de fotos de hoje)', () => {
-    const gifts = GIFT_CATALOG.map(({ id, name, priceCents, order }) => ({
-      id,
-      data: { name, priceCents, order, imageUrl: GIFT_PHOTOS[id] },
+  it('recusa a foto provisória genérica', () => {
+    const gifts = realCatalog().map((g) => ({
+      id: g.id,
+      data: { ...g.data, imageUrl: '/presentes/provisoria.svg' },
     }));
 
     const problems = giftCatalogProblems(gifts);
@@ -48,23 +49,24 @@ describe('giftCatalogProblems', () => {
     expect(problems[0]).toBe('gifts/pedido-de-ifood: foto provisória; troque pela definitiva.');
   });
 
-  it('recusa foto diferente da do mapa catalog/photos.ts', () => {
-    const problems = giftCatalogProblems(
-      withGift('robo-aspirador', { imageUrl: '/presentes/outro.jpg' }),
-      FINAL_PHOTOS,
-    );
-    expect(problems).toEqual([
-      'gifts/robo-aspirador: imageUrl diferente da foto em functions/src/catalog/photos.ts.',
+  it.each([
+    ['imageUrl diferente do mapa', { imageUrl: '/presentes/outro.svg' }],
+    ['ilustração de outro presente', { imageUrl: '/presentes/lava-e-seca.svg' }],
+    ['sem imageAlt', { imageAlt: undefined }],
+    ['imageAlt diferente do mapa', { imageAlt: 'Robô' }],
+  ])('recusa %s', (_label, data) => {
+    expect(giftCatalogProblems(withGift('robo-aspirador', data))).toEqual([
+      'gifts/robo-aspirador: imageUrl ou imageAlt diferente da foto em functions/src/catalog/photos.ts.',
     ]);
   });
 
   it('recusa o catálogo vazio', () => {
-    expect(giftCatalogProblems([], FINAL_PHOTOS).join('\n')).toContain('vazio');
+    expect(giftCatalogProblems([]).join('\n')).toContain('vazio');
   });
 
   it('aponta cada presente da #24 que falta no Firestore', () => {
     const gifts = realCatalog().filter((g) => g.id !== 'lava-e-seca' && g.id !== 'viagem-surpresa');
-    expect(giftCatalogProblems(gifts, FINAL_PHOTOS)).toEqual([
+    expect(giftCatalogProblems(gifts)).toEqual([
       'gifts/viagem-surpresa: falta no Firestore.',
       'gifts/lava-e-seca: falta no Firestore.',
     ]);
@@ -72,7 +74,7 @@ describe('giftCatalogProblems', () => {
 
   it('recusa presente fora do catálogo da #24', () => {
     const gifts = [...realCatalog(), { id: 'par-de-tacas', data: realCatalog()[0]?.data ?? {} }];
-    expect(giftCatalogProblems(gifts, FINAL_PHOTOS)).toEqual([
+    expect(giftCatalogProblems(gifts)).toEqual([
       'gifts/par-de-tacas: fora do catálogo da issue #24.',
     ]);
   });
@@ -81,7 +83,7 @@ describe('giftCatalogProblems', () => {
     ['nome diferente', { name: 'Um pedido de iFood!' }],
     ['valor diferente', { priceCents: 10001 }],
   ])('recusa %s do catálogo', (_label, data) => {
-    expect(giftCatalogProblems(withGift('pedido-de-ifood', data), FINAL_PHOTOS)).toEqual([
+    expect(giftCatalogProblems(withGift('pedido-de-ifood', data))).toEqual([
       'gifts/pedido-de-ifood: nome ou valor diferente do catálogo da issue #24.',
     ]);
   });
@@ -91,7 +93,7 @@ describe('giftCatalogProblems', () => {
     ['com "(exemplo)" no nome', { name: 'Robô aspirador (Exemplo)' }],
     ['com imagem de exemplo', { imageUrl: '/presentes-exemplo/tacas.svg' }],
   ])('recusa presente %s', (_label, data) => {
-    const problems = giftCatalogProblems(withGift('robo-aspirador', data), FINAL_PHOTOS);
+    const problems = giftCatalogProblems(withGift('robo-aspirador', data));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('robo-aspirador');
     expect(problems[0]).toContain('exemplo');
@@ -106,7 +108,7 @@ describe('giftCatalogProblems', () => {
     ['com order como texto', { order: '1' }],
     ['com order infinito', { order: Number.POSITIVE_INFINITY }],
   ])('recusa presente %s', (_label, data) => {
-    const problems = giftCatalogProblems(withGift('robo-aspirador', data), FINAL_PHOTOS);
+    const problems = giftCatalogProblems(withGift('robo-aspirador', data));
     expect(problems).toEqual([
       'gifts/robo-aspirador: incompleto (name, imageUrl, priceCents, order).',
     ]);
@@ -115,7 +117,6 @@ describe('giftCatalogProblems', () => {
   it('não repete o nome do presente na mensagem', () => {
     const problems = giftCatalogProblems(
       withGift('robo-aspirador', { name: 'Robô secreto (exemplo)' }),
-      FINAL_PHOTOS,
     );
     expect(problems.join('\n')).not.toContain('secreto');
   });

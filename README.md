@@ -15,7 +15,7 @@ do Hosting:
 | `/api/presentes`, `/api/config`, `/api/reservas*`, `/api/pagamentos` | o site       | limite por IP na memória da instância                          |
 | `POST /api/webhooks/mercado-pago`                                    | Mercado Pago | assinatura `x-signature` com `MERCADO_PAGO_WEBHOOK_SECRET`     |
 
-Além da `api`, só as funções agendadas `purgeRsvp` e `expireGiftReservations`. A `api` declara os
+Além da `api`, só a função agendada `purgeRsvp`. A `api` declara os
 quatro segredos, mas cada rota só lê os seus (`functions/src/http/app.ts`).
 
 ## Stack
@@ -270,9 +270,8 @@ Actions → Deploy → Run workflow. Merge ou push na `main` nunca publicam. O j
    `functions`).
 
 O deploy completo publica o Hosting (`lara-e-greg`), as regras e os índices do Firestore e as
-Functions `api` (todas as rotas HTTP, #18), `purgeRsvp` e `expireGiftReservations`. Os
-jobs do Cloud Scheduler de `purgeRsvp` (diário, 00h05 de São Paulo) e `expireGiftReservations` (a
-cada minuto) são criados pelo próprio `firebase deploy`, que também vincula os segredos de
+Functions `api` (todas as rotas HTTP, #18) e `purgeRsvp`. O job do Cloud Scheduler de `purgeRsvp`
+(diário, 00h05 de São Paulo) é criado pelo próprio `firebase deploy`, que também vincula os segredos de
 `defineSecret` à `api`, a única função que os usa.
 
 Ele usa o Environment `production` (dá para exigir aprovação) e um grupo de concorrência, então dois
@@ -342,11 +341,13 @@ usa lista de permissão estrita e falha fechado em qualquer outra forma:
 O catálogo de presentes fica no Firestore, então é conferido depois da autenticação
 (`functions/src/launch/gift-catalog.ts`). A trava lê primeiro a flag `config/site.giftsEnabled`
 (issue #20): **desligada**, passa com a mensagem "Lista de presentes desligada", porque a lista não
-aparece no site nem aceita reservas; **ligada**, falha se `gifts` estiver vazio, tiver presentes de
-exemplo (`example: true`, "(exemplo)" no nome ou imagem em `/presentes-exemplo/`) ou itens
-incompletos: `name` e `imageUrl` preenchidos, `priceCents` e `quantityTotal` inteiros positivos,
-`order` numérico (sem ele o presente some da lista), `quantityRemaining` inteiro entre 0 e
-`quantityTotal` e `quantityReserved` inteiro entre 0 e `quantityRemaining` (esgotado vale). As
+aparece no site nem aceita reservas; **ligada**, exige em `gifts` exatamente os 20 presentes de
+`functions/src/catalog/gifts.ts` (#24) e falha com: catálogo vazio, presente faltando ou fora do
+catálogo, nome ou valor diferente, presente de exemplo (`example: true`, "(exemplo)" no nome ou
+imagem em `/presentes-exemplo/`), item incompleto (`name` e `imageUrl` preenchidos, `priceCents`
+inteiro positivo e `order` numérico, sem o qual o presente some da lista), foto provisória
+genérica (`/presentes/provisoria.svg`) ou `imageUrl`/`imageAlt` diferentes do mapa
+`functions/src/catalog/photos.ts`. Sem cota, campos de quantidade antigos são ignorados. As
 mensagens citam só o id do documento.
 
 A trava de placeholders (nomes do casal, WhatsApp, `og:image` e telas #5 e #6) não depende da flag:
@@ -397,7 +398,7 @@ Tudo abaixo é mudança de produção e depende de autorização do Vinicius. No
    | `roles/datastore.indexAdmin`              | publicar os índices do Firestore                                                              |
    | `roles/cloudfunctions.admin`              | criar e atualizar as Functions                                                                |
    | `roles/run.admin`                         | serviço Cloud Run e invoker público das Functions de 2ª geração                               |
-   | `roles/cloudscheduler.admin`              | criar os jobs do `purgeRsvp` e do `expireGiftReservations`                                    |
+   | `roles/cloudscheduler.admin`              | criar o job do `purgeRsvp`                                                                    |
    | `roles/secretmanager.viewer`              | o deploy confere se os segredos existem                                                       |
    | `roles/datastore.viewer`                  | a trava lê o catálogo `gifts` (só leitura)                                                    |
    | `roles/artifactregistry.admin`            | política de limpeza das imagens das Functions                                                 |
@@ -532,7 +533,8 @@ override, atualizando as devDependencies de `functions` para `@firebase/rules-un
 
 ## Lista de presentes e pagamento (issue #6)
 
-`/lista-de-presentes` mostra o catálogo com cotas por quantidade, e `/lista-de-presentes/<id>/presentear`
+`/lista-de-presentes` mostra os 20 presentes do catálogo real (#24), **sem cota**: cada presente pode
+ser escolhido e pago por quantos convidados quiserem, ao mesmo tempo. `/lista-de-presentes/<id>/presentear`
 cobra pelo próprio site com o **Payment Brick** do Mercado Pago (checkout transparente: cartão de
 crédito à vista e Pix). Os dados do cartão são tokenizados no navegador pelo Mercado Pago e nunca
 passam pelo nosso servidor.
@@ -543,40 +545,64 @@ tem um único rewrite para função, e `functions/src/firebase-config.spec.ts` c
 ### Como funciona
 
 1. **Seus dados**: nome, mensagem (opcional, até 200 caracteres) e e-mail. Ao continuar, a função
-   `api` cria uma **reserva de 15 minutos** de uma unidade, numa transação do Firestore (duas
-   pessoas nunca levam a última unidade).
-2. **Pagamento**: o Brick é montado só depois da reserva. O pagamento vai para `POST /api/pagamentos`
-   com o token do cartão (ou Pix); o **valor vem sempre da reserva**, nunca do navegador. Cada
-   tentativa usa `X-Idempotency-Key` própria e `external_reference` igual ao id da reserva.
-3. **Pix**: o Mercado Pago só aceita validade de 30 minutos a 30 dias, então o Pix vale 31 minutos e a
-   reserva se estende até ele vencer (regra confirmada pelo Vinicius). Cartão em análise segura a cota até o resultado.
-4. **Confirmação**: o webhook (`POST /api/webhooks/mercado-pago`, na função `api`) confere o `x-signature`, consulta o pagamento na API e
-   aplica a transição de forma atômica e idempotente. Aprovado baixa a cota uma vez só; recusado ou
-   cancelado depois do prazo libera a cota; Pix pago depois de a cota acabar é **estornado
-   automaticamente** (chave de idempotência fixa por pagamento).
-5. A função agendada `expireGiftReservations` libera a cada minuto as reservas vencidas (a reserva
-   também libera vencidas do mesmo presente na hora).
+   `api` abre um **pedido de pagamento** (coleção `reservations`) com o valor do catálogo. Ele não
+   segura estoque nem tem prazo: fica aberto até pagar ou cancelar (#24).
+2. **Pagamento**: o Brick é montado só depois do pedido. O pagamento vai para `POST /api/pagamentos`
+   com o token do cartão (ou Pix); o **valor vem sempre do pedido**, nunca do navegador. Cada
+   tentativa usa `X-Idempotency-Key` própria e `external_reference` igual ao id do pedido.
+3. **Pix**: o Mercado Pago só aceita validade de 30 minutos a 30 dias, então o Pix vale 31 minutos.
+   Vencido no Mercado Pago, a tela oferece "Gerar novo Pix" no mesmo pedido. É a única expiração
+   que sobrou: não há mais reserva de 15 minutos.
+4. **Confirmação**: o webhook (`POST /api/webhooks/mercado-pago`, na função `api`) confere o
+   `x-signature`, consulta o pagamento na API e aplica a transição de forma atômica e idempotente,
+   com notificações repetidas ou fora de ordem:
+   - aprovado confirma o pedido uma vez só (inclusive Pix pago depois de o pedido ser cancelado);
+   - em análise, recusado, cancelado ou vencido só acompanham a tentativa, e a tela pede outra;
+   - **duplicidade** (um segundo aprovado no mesmo pedido): não há estorno automático. O pagamento
+     extra fica em `duplicatePaymentIds` e o log avisa "pagamento em duplicidade" só com ids; os
+     noivos devolvem pelo painel do Mercado Pago;
+   - **reembolso ou contestação no Mercado Pago** (`refunded` ou `charged_back`) do pagamento
+     confirmado marcam o pedido como devolvido: a tela mostra "Seu pagamento foi devolvido pelo
+     Mercado Pago" e o card volta a oferecer "Presentear". `in_mediation` mantém confirmado.
 
-O navegador guarda só a chave da reserva (UUID) no `localStorage`; o estado vem sempre do servidor.
+No card, quem tem um pagamento próprio em andamento neste aparelho vê "Ver meu pagamento" no lugar de
+"Presentear", para não pagar duas vezes sem querer; confirmado ou devolvido, o card mostra a linha
+do estado e o "Presentear" volta, e presentear de novo usa outra chave. O navegador guarda só a
+chave do pedido (UUID) no `localStorage`; o estado vem sempre do servidor.
 
 ### Dados no Firestore
 
-| Coleção        | Conteúdo                                                                                            | Leitura pelo cliente                    |
-| -------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `gifts`        | `name`, `imageUrl`, `priceCents`, `quantityTotal`, `quantityRemaining`, `quantityReserved`, `order` | nenhuma (só pela api, `/api/presentes`) |
-| `reservations` | reserva, status do pagamento, id do pagamento                                                       | nenhuma                                 |
-| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console)                        | nenhuma                                 |
-| `refunds`      | estornos automáticos                                                                                | nenhuma                                 |
+| Coleção        | Conteúdo                                                                     | Leitura pelo cliente                    |
+| -------------- | ---------------------------------------------------------------------------- | --------------------------------------- |
+| `gifts`        | `name`, `imageUrl`, `imageAlt`, `priceCents`, `order` (sem quantidade, #24)  | nenhuma (só pela api, `/api/presentes`) |
+| `reservations` | pedido de pagamento, status, ids dos pagamentos (inclusive em duplicidade)   | nenhuma                                 |
+| `donors`       | nome, mensagem e e-mail de quem presenteou (só os noivos veem, pelo console) | nenhuma                                 |
 
-O CPF pedido pelo Mercado Pago vai direto para ele e não é gravado. Os logs só têm ids e status.
+O CPF pedido pelo Mercado Pago vai direto para ele e não é gravado. Os logs só têm ids e status. A
+coleção `refunds` e o job `expireGiftReservations` da #6 saíram com as cotas.
 
-**Catálogo real**: cadastre cada presente em `gifts` (id do documento vira a URL) com
-`quantityRemaining` igual a `quantityTotal` e `quantityReserved: 0`. Preço em centavos
-(`12000` = R$ 120,00). `order` define a posição na lista.
+### Catálogo e fotos (issue #24)
 
-**Seed de exemplo** (só emulador, recusa projeto que não seja `demo-`): com os emuladores no ar,
-`npm run seed:emulator -w functions` grava três presentes marcados "(exemplo)". Para vê-los no site
-local, ligue também a flag no Emulator UI (documento `config/site`, `giftsEnabled: true`).
+- **Catálogo:** `functions/src/catalog/gifts.ts` tem os 20 presentes (id, nome, preço em centavos e
+  ordem). É a fonte do seed e da trava `check-gift-catalog`; o id vira o id do documento em `gifts`
+  e a URL (`/lista-de-presentes/<id>/presentear`).
+- **Fotos:** `functions/src/catalog/photos.ts` é o **único** lugar com caminho de foto: `src` e
+  `alt` de cada presente. Hoje são ilustrações SVG estáticas, sem texto, desenhadas para o site e
+  guardadas em `web/public/presentes/<id>.svg` (o Vinicius aprovou que contam como fotos
+  definitivas). Na tela, cada imagem tem o `alt` do mapa, 400×300 fixos e `loading="lazy"`.
+- **Trocar uma foto:** ponha o arquivo em `web/public/presentes/` (ou use uma URL `https`), mude a
+  linha do presente em `photos.ts` e grave os mesmos valores em `imageUrl` e `imageAlt` do documento
+  em `gifts`. A trava recusa o que estiver diferente do mapa e a foto provisória genérica
+  (`/presentes/provisoria.svg`, que já saiu do projeto).
+
+**Cadastro em produção** (manual, com autorização do Vinicius): para cada item de `gifts.ts`, um
+documento em `gifts` com o id do item, `name`, `priceCents` e `order` iguais e `imageUrl` e
+`imageAlt` do mapa de fotos. Preço em centavos (`12000` = R$ 120,00).
+
+**Seed** (só emulador, recusa projeto que não seja `demo-`): com os emuladores no ar,
+`npm run seed:emulator -w functions` grava os 20 presentes do catálogo com as ilustrações. Para
+vê-los no site local, ligue também a flag no Emulator UI (documento `config/site`,
+`giftsEnabled: true`).
 
 ### Flag da lista de presentes (issue #20)
 
@@ -601,8 +627,8 @@ Documento ausente, campo ausente ou qualquer valor diferente do booleano `true` 
   some da lista) conta como **desligada** em runtime (site e api). Ligar a flag por engano antes do
   cadastro não expõe uma lista vazia, já que a trava do catálogo só roda no deploy.
 - **Webhook com a flag desligada:** processa normalmente. Desligar a lista não pode perder pagamento:
-  um Pix pago ou um cartão aprovado depois de desligar ainda baixa a cota (ou é estornado, como na
-  #6). A `expireGiftReservations` também continua liberando reservas vencidas.
+  um Pix pago ou um cartão aprovado depois de desligar ainda confirma o presente, e uma devolução
+  no Mercado Pago ainda marca o pedido como devolvido.
 - **Como o site lê a flag:** pela api, em `GET /api/site` (o site não usa o SDK do Firestore). A
   flag é resolvida antes da primeira renderização (`provideAppInitializer`), então os botões nunca
   entram depois de a tela aparecer. Erro, resposta estranha ou mais de 3 s de espera contam como
@@ -678,8 +704,9 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
 
 ### Testes
 
-- `npm test` roda os testes de unidade. Os que usam o Firestore (`*.emulator.spec.ts`: reservas,
-  corrida na última unidade, pagamentos, webhook, estorno, API e as regras) rodam em
+- `npm test` roda os testes de unidade (inclusive o catálogo e o mapa de fotos). Os que usam o
+  Firestore (`*.emulator.spec.ts`: pedidos, o mesmo presente pago por várias pessoas ao mesmo tempo,
+  pagamentos, duplicidade, devolução, webhook, API, seed, trava do catálogo e as regras) rodam em
   `npm run test:emulator`, que sobe o emulador (precisa de Java). O Mercado Pago é simulado em
   memória: nenhum teste acessa a rede.
 - `npm run emulators:smoke` sobe Hosting, Functions e Firestore e confere, pelos rewrites, o RSVP
@@ -699,10 +726,14 @@ MERCADO_PAGO_WEBHOOK_SECRET=segredo-emulador
   mesma URL de `MERCADO_PAGO_WEBHOOK_URL` em `functions/.env.lg-site-casamento`).
 - Conferir `functions/.env.lg-site-casamento`: todo parâmetro não secreto das Functions com valor,
   nenhum segredo (`node scripts/check-functions-params.mjs`).
-- Cadastrar o catálogo real em `gifts` (fotos em `web/public` ou URLs).
-- Confirmar com o Mercado Pago os prazos de devolução do estorno (Pix e cartão) e ajustar o texto da
-  página Presentear (há um `TODO(#6)` em `give-gift.html`).
+- Cadastrar o catálogo real em `gifts` (ver "Catálogo e fotos") e conferir com
+  `check-gift-catalog --exigir`.
 - Publicar os índices de `firestore.indexes.json` pelo workflow Deploy (`only: firestore:indexes`).
+  Desde a #24 a lista é vazia (os índices de `holdUntil` saíram com a expiração das reservas).
+- Se a função agendada `expireGiftReservations` (#6) já tiver sido publicada, apagá-la antes do
+  próximo deploy (`firebase functions:delete expireGiftReservations --project lg-site-casamento`,
+  com autorização do Vinicius): o `firebase deploy --non-interactive` recusa apagar sozinho uma
+  função que saiu do código.
 - Testar um pagamento real em sandbox com as credenciais de teste antes de abrir aos convidados,
   num celular: conferir no Brick real a área de toque, o foco visível e o contraste dos rádios e
   campos (o tema em `payment-brick.ts` não controla a área de toque).

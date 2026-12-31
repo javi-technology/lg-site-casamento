@@ -157,6 +157,45 @@ test.describe('grade da lista', () => {
     await expect(page.getByRole('link', { name: 'Confirmar presença' })).toHaveCount(1);
   });
 
+  test('as 20 ilustrações carregam, com alt descritivo, 400×300 e lazy loading', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(page);
+    await page.goto(LIST);
+
+    const images = page.locator('[data-testid="presente"] img');
+    await expect(images).toHaveCount(GIFTS.length);
+    for (let i = 0; i < GIFTS.length; i++) await images.nth(i).scrollIntoViewIfNeeded();
+    const info = await images.evaluateAll((els) =>
+      (els as HTMLImageElement[]).map((img) => ({
+        src: img.getAttribute('src'),
+        alt: img.alt,
+        width: img.getAttribute('width'),
+        height: img.getAttribute('height'),
+        loading: img.getAttribute('loading'),
+      })),
+    );
+    expect(info).toEqual(
+      GIFTS.map((g) => ({
+        src: g.imageUrl,
+        alt: g.imageAlt,
+        width: '400',
+        height: '300',
+        loading: 'lazy',
+      })),
+    );
+    await expect
+      .poll(() =>
+        images.evaluateAll(
+          (els) =>
+            (els as HTMLImageElement[]).filter((img) => img.complete && img.naturalWidth > 0)
+              .length,
+        ),
+      )
+      .toBe(GIFTS.length);
+  });
+
   test('em telas largas, "Confirmar presença" também aparece no cabeçalho', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockApi(page);

@@ -1,5 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import type { Page, Route } from '@playwright/test';
+import { GIFT_CATALOG } from '../../../functions/src/catalog/gifts.ts';
+import { GIFT_PHOTOS } from '../../../functions/src/catalog/photos.ts';
 
 // Simulações para o teste de layout da lista de presentes: a API (`/api/**`) e o SDK do Mercado
 // Pago são trocados por versões falsas. Nada sai para a rede e nenhuma credencial é usada.
@@ -9,37 +11,21 @@ export interface Gift {
   id: string;
   name: string;
   imageUrl: string;
+  imageAlt: string;
   priceCents: number;
 }
 
-/** Foto provisória (o mapa de fotos fica em functions/src/catalog/photos.ts). */
-export const PHOTO = '/presentes/provisoria.svg';
-
-/** Os 20 presentes da issue #24, como a API devolve, com a foto provisória. */
-export const GIFTS: Gift[] = (
-  [
-    ['pedido-de-ifood', 'Um pedido de iFood', 10000],
-    ['noivo-certo-na-briga', 'Oportunidade do noivo estar certo na briga', 12000],
-    ['fundo-de-compras-por-impulso', 'Contribuição pro fundo de compras por impulso', 13500],
-    ['heranca-dos-gatos', 'Uma contribuição para a herança dos gatos', 15000],
-    ['mes-de-paz-no-lar', 'Um mês de paz e harmonia no lar', 16000],
-    ['dose-de-mounjaro', 'Uma dose de Mounjaro do Paraguai pros noivos', 17000],
-    ['pet-sitter-dos-gatos', 'Pet sitter para cuidar dos gatos na lua de mel', 18000],
-    ['panela-de-pressao-eletrica', 'Panela de pressão elétrica', 19000],
-    ['adesivo-de-nicotina', 'Adesivo de nicotina do noivo', 11000],
-    ['castelinho-dos-gatos', 'Castelinho pros gatos', 20000],
-    ['batedeira-planetaria', 'Batedeira planetária', 23000],
-    ['robo-limpa-vidros', 'Robô limpa-vidros', 25000],
-    ['dia-de-spa-da-noiva', 'Um dia de spa para a noiva', 26000],
-    ['maquina-de-gelo', 'Máquina de gelo', 28000],
-    ['noite-extra-de-lua-de-mel', 'Uma noite extra de lua de mel', 30000],
-    ['adega-climatizada', 'Adega climatizada', 35000],
-    ['viagem-surpresa', 'Uma viagem surpresa', 40000],
-    ['robo-aspirador', 'Robô aspirador', 45000],
-    ['lava-loucas', 'Máquina de lavar louça', 50000],
-    ['lava-e-seca', 'Máquina lava e seca', 100000],
-  ] as const
-).map(([id, name, priceCents]) => ({ id, name, imageUrl: PHOTO, priceCents }));
+/**
+ * Os 20 presentes da issue #24, como a API devolve: lidos do catálogo e do mapa de fotos das
+ * Functions, para os mocks nunca divergirem do que o seed e a trava usam.
+ */
+export const GIFTS: Gift[] = GIFT_CATALOG.map(({ id, name, priceCents }) => ({
+  id,
+  name,
+  imageUrl: GIFT_PHOTOS[id].src,
+  imageAlt: GIFT_PHOTOS[id].alt,
+  priceCents,
+}));
 
 type ViewState =
   'active' | 'processing' | 'pix_pending' | 'in_process' | 'approved' | 'cancelled' | 'refunded';

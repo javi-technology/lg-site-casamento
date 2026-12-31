@@ -7,6 +7,8 @@ export interface PublicGift {
   id: string;
   name: string;
   imageUrl: string;
+  /** Descrição da imagem para leitor de tela; vazio deixa a imagem decorativa. */
+  imageAlt: string;
   priceCents: number;
 }
 

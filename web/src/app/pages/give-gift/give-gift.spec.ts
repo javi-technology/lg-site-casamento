@@ -230,7 +230,13 @@ describe('GiveGiftPage (Presentear)', () => {
 
       expect(text(page.querySelector('h1'))).toBe('Presentear');
       const summary = page.querySelector('[data-testid="resumo"]');
-      expect(summary?.querySelector('img')?.getAttribute('alt')).toBe('');
+      const img = summary?.querySelector('img');
+      expect(img?.getAttribute('alt')).toBe(
+        'Ilustração de uma sacola de delivery com comida quentinha',
+      );
+      expect(img?.getAttribute('src')).toBe('/presentes/pedido-de-ifood.svg');
+      expect([img?.getAttribute('width'), img?.getAttribute('height')]).toEqual(['112', '84']);
+      expect(img?.getAttribute('loading')).toBe('lazy');
       expect(text(summary)).toContain('Um pedido de iFood');
       expect(text(summary)).toContain('R$ 100,00');
       expect(text(summary)).not.toMatch(/unidade|Reservado|reserva/i);

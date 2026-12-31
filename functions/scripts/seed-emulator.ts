@@ -1,4 +1,4 @@
-// Grava os 20 presentes reais da #24 (com as fotos do mapa, hoje provisórias) no Firestore do
+// Grava os 20 presentes reais da #24 (com as ilustrações do mapa de fotos) no Firestore do
 // emulador. Recusa rodar fora do emulador. Uso: npm run seed:emulator -w functions (com os
 // emuladores no ar).
 import { initializeApp } from 'firebase-admin/app';

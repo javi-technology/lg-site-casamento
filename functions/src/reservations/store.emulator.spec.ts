@@ -1,4 +1,5 @@
 import { Timestamp } from 'firebase-admin/firestore';
+import { photoFor } from '../catalog/photos';
 import { emulatorFirestore, seedGift } from '../testing/firestore';
 import * as store from './store';
 import {
@@ -28,8 +29,15 @@ beforeEach(clear);
 afterAll(close);
 
 describe('listGifts', () => {
-  it('devolve só nome, foto e preço em centavos, na ordem do catálogo, sem cota', async () => {
-    await seedGift(db, 'robo-aspirador', { name: 'Robô aspirador', priceCents: 45000, order: 2 });
+  it('devolve só nome, foto com alt e preço em centavos, na ordem do catálogo, sem cota', async () => {
+    const robo = photoFor('robo-aspirador');
+    await seedGift(db, 'robo-aspirador', {
+      name: 'Robô aspirador',
+      priceCents: 45000,
+      order: 2,
+      imageUrl: robo.src,
+      imageAlt: robo.alt,
+    });
     await seedGift(db, 'ifood', { name: 'Um pedido de iFood', priceCents: 10000, order: 1 });
 
     const gifts = await listGifts(db);
@@ -38,22 +46,24 @@ describe('listGifts', () => {
       {
         id: 'ifood',
         name: 'Um pedido de iFood',
-        imageUrl: '/presentes/provisoria.svg',
+        imageUrl: '/presentes/pedido-de-ifood.svg',
+        imageAlt: 'Ilustração de uma sacola de delivery com comida quentinha',
         priceCents: 10000,
       },
       {
         id: 'robo-aspirador',
         name: 'Robô aspirador',
-        imageUrl: '/presentes/provisoria.svg',
+        imageUrl: '/presentes/robo-aspirador.svg',
+        imageAlt: 'Ilustração de um robô aspirador redondo visto de cima',
         priceCents: 45000,
       },
     ]);
   });
 
-  it('ignora campos de cota que tenham ficado em documentos antigos', async () => {
+  it('ignora campos de cota antigos e, sem imageAlt, manda alt vazio (imagem decorativa)', async () => {
     await db.collection('gifts').doc('antigo').set({
       name: 'Antigo',
-      imageUrl: '/presentes/provisoria.svg',
+      imageUrl: '/presentes/antigo.svg',
       priceCents: 10000,
       order: 1,
       quantityTotal: 1,
@@ -62,7 +72,13 @@ describe('listGifts', () => {
     });
 
     expect(await listGifts(db)).toEqual([
-      { id: 'antigo', name: 'Antigo', imageUrl: '/presentes/provisoria.svg', priceCents: 10000 },
+      {
+        id: 'antigo',
+        name: 'Antigo',
+        imageUrl: '/presentes/antigo.svg',
+        imageAlt: '',
+        priceCents: 10000,
+      },
     ]);
   });
 });
@@ -79,7 +95,7 @@ describe('reserveGift', () => {
       gift: {
         id: 'ifood',
         name: 'Um pedido de iFood',
-        imageUrl: '/presentes/provisoria.svg',
+        imageUrl: '/presentes/pedido-de-ifood.svg',
         priceCents: 10000,
       },
       donor,

@@ -1,6 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
 // Com extensão: o script check-gift-catalog roda este arquivo direto no Node, sem bundle.
-import { GIFT_CATALOG, type CatalogGift, type GiftId } from '../catalog/gifts.ts';
+import { GIFT_CATALOG, type CatalogGift } from '../catalog/gifts.ts';
 import { GIFT_PHOTOS, isProvisionalPhoto } from '../catalog/photos.ts';
 import { readGiftsFlag } from '../site/gifts-flag.ts';
 
@@ -41,13 +41,10 @@ const CATALOG_BY_ID = new Map<string, CatalogGift>(GIFT_CATALOG.map((g) => [g.id
 /**
  * Problemas que impedem publicar a lista de presentes (#6, #12, #24): catálogo vazio, presentes de
  * exemplo, itens incompletos, fora do catálogo real da #24 ou faltando, nome ou valor diferente
- * dele, foto provisória ou diferente do mapa `catalog/photos.ts`. Sem cota: campos de quantidade
+ * dele, foto provisória ou foto e texto alternativo diferentes do mapa `catalog/photos.ts`. Sem cota: campos de quantidade
  * antigos são ignorados. As mensagens citam só o id do documento.
  */
-export function giftCatalogProblems(
-  gifts: GiftDoc[],
-  photos: Readonly<Record<GiftId, string>> = GIFT_PHOTOS,
-): string[] {
+export function giftCatalogProblems(gifts: GiftDoc[]): string[] {
   if (gifts.length === 0) {
     return ['gifts: catálogo vazio; cadastre os presentes reais no Firestore.'];
   }
@@ -65,8 +62,13 @@ export function giftCatalogProblems(
       problems.push(`gifts/${id}: nome ou valor diferente do catálogo da issue #24.`);
     } else if (typeof imageUrl === 'string' && isProvisionalPhoto(imageUrl)) {
       problems.push(`gifts/${id}: foto provisória; troque pela definitiva.`);
-    } else if (imageUrl !== photos[expected.id] || isProvisionalPhoto(photos[expected.id])) {
-      problems.push(`gifts/${id}: imageUrl diferente da foto em functions/src/catalog/photos.ts.`);
+    } else if (
+      imageUrl !== GIFT_PHOTOS[expected.id].src ||
+      data['imageAlt'] !== GIFT_PHOTOS[expected.id].alt
+    ) {
+      problems.push(
+        `gifts/${id}: imageUrl ou imageAlt diferente da foto em functions/src/catalog/photos.ts.`,
+      );
     }
   }
   const present = new Set(gifts.map((g) => g.id));
@@ -77,15 +79,9 @@ export function giftCatalogProblems(
 }
 
 /** Lê a coleção `gifts` (só leitura) e devolve os problemas de `giftCatalogProblems`. */
-export async function readGiftCatalogProblems(
-  db: Firestore,
-  photos: Readonly<Record<GiftId, string>> = GIFT_PHOTOS,
-): Promise<string[]> {
+export async function readGiftCatalogProblems(db: Firestore): Promise<string[]> {
   const snap = await db.collection('gifts').get();
-  return giftCatalogProblems(
-    snap.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
-    photos,
-  );
+  return giftCatalogProblems(snap.docs.map((doc) => ({ id: doc.id, data: doc.data() })));
 }
 
 /** Resultado da trava do catálogo no deploy: estado da flag e problemas exigidos por ela. */
@@ -102,11 +98,11 @@ export interface GiftCatalogGate {
  */
 export async function readGiftCatalogGate(
   db: Firestore,
-  options: { require?: boolean; photos?: Readonly<Record<GiftId, string>> } = {},
+  options: { require?: boolean } = {},
 ): Promise<GiftCatalogGate> {
   const giftsEnabled = await readGiftsFlag(db);
   if (!giftsEnabled && !options.require) return { giftsEnabled, problems: [] };
-  return { giftsEnabled, problems: await readGiftCatalogProblems(db, options.photos) };
+  return { giftsEnabled, problems: await readGiftCatalogProblems(db) };
 }
 
 /** Argumentos aceitos por `check-gift-catalog`: um projeto e, opcional, `--exigir`. */

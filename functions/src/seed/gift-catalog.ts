@@ -4,8 +4,8 @@ import { GIFT_CATALOG } from '../catalog/gifts.ts';
 import { photoFor } from '../catalog/photos.ts';
 
 /**
- * Grava no emulador os 20 presentes reais da #24 (sem quantidade), com a foto do mapa de fotos
- * (hoje, a provisória). Sobrescreve cada documento, então rodar de novo não duplica. Recusa rodar
+ * Grava no emulador os 20 presentes reais da #24 (sem quantidade), com a ilustração e o texto
+ * alternativo do mapa de fotos. Sobrescreve cada documento, então rodar de novo não duplica. Recusa rodar
  * fora do emulador ou num projeto que não seja `demo-`: o cadastro em produção é manual (README).
  */
 export async function seedGiftCatalog(
@@ -21,7 +21,14 @@ export async function seedGiftCatalog(
   }
   const batch = db.batch();
   for (const { id, name, priceCents, order } of GIFT_CATALOG) {
-    batch.set(db.collection('gifts').doc(id), { name, priceCents, order, imageUrl: photoFor(id) });
+    const { src, alt } = photoFor(id);
+    batch.set(db.collection('gifts').doc(id), {
+      name,
+      priceCents,
+      order,
+      imageUrl: src,
+      imageAlt: alt,
+    });
   }
   await batch.commit();
 }

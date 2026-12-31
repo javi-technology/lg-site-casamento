@@ -33,7 +33,13 @@ export function donorRef(db: Firestore, id: string): DocumentReference<DonorDoc>
 }
 
 export function toPublicGift(id: string, gift: GiftDoc): PublicGift {
-  return { id, name: gift.name, imageUrl: gift.imageUrl, priceCents: gift.priceCents };
+  return {
+    id,
+    name: gift.name,
+    imageUrl: gift.imageUrl,
+    imageAlt: gift.imageAlt ?? '',
+    priceCents: gift.priceCents,
+  };
 }
 
 /** Catálogo público na ordem definida pelos noivos. */

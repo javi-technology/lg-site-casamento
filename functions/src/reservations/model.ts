@@ -21,6 +21,8 @@ export const COLLECTIONS = {
 export interface GiftDoc {
   name: string;
   imageUrl: string;
+  /** Texto alternativo da foto (mapa `catalog/photos.ts`). */
+  imageAlt?: string;
   priceCents: number;
   order: number;
   example?: boolean;
@@ -31,6 +33,8 @@ export interface PublicGift {
   id: string;
   name: string;
   imageUrl: string;
+  /** Vazio quando o documento não tem: a imagem vira decorativa. */
+  imageAlt: string;
   priceCents: number;
 }
 
