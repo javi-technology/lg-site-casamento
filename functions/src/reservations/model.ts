@@ -168,6 +168,10 @@ export function toView(res: ReservationDoc, donor: Donor, now: Date): Reservatio
       return { ...base, state: 'cancelled' };
     case 'active':
       break;
+    default:
+      // Status fora do modelo (por exemplo, pedido antigo da época das cotas): trata como encerrado,
+      // para a tela esquecer a chave e deixar presentear de novo.
+      return { ...base, state: 'cancelled' };
   }
 
   if (payment?.status === 'creating' || payment?.status === 'approved') {
